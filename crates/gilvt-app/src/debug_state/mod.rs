@@ -1571,6 +1571,14 @@ pub struct SettingsAgent {
     pub shims_error: Option<String>,
     /// 0 刷新, 1 复制 (the shims directory), 2 恢复所有已关闭的提示, 3.. 复制配置 of each ttadk row.
     pub buttons: Vec<SettingsButton>,
+    /// The 「Agent 工作时阻止休眠」 switch (`[agent] prevent_sleep`).
+    pub prevent_sleep: PreventSleepSwitch,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PreventSleepSwitch {
+    pub on: bool,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -657,6 +657,7 @@ pane 的 PATH 最前是 gilvt 的垫片目录（`~/Library/Application Support/g
 | AH1 | 运行 `claude`，让它思考，然后等它回到空闲 | 思考期间 `pmset -g assertions` 里有「gilvt: an Agent is working」；空闲后消失 | [AH1](../tests/gui/cases/AH/AH1.md) |
 | AH2 | `[agent] prevent_sleep = false`，再让 Agent 思考 | 不持有断言 | [AH2](../tests/gui/cases/AH/AH2.md) |
 | AH3 | 在 ssh 远端运行 `claude` 并让它思考 | 同 AH1：远端会话也阻止本机休眠 | [AH3](../tests/gui/cases/AH/AH3.md) |
+| AH5 | `⌘,` →「⌘ Agent」，点「Agent 工作时阻止休眠」开关 | 开关关上，`config.toml` 写入 `prevent_sleep = false`，立即生效；再点一次恢复 | [AH5](../tests/gui/cases/AH/AH5.md) |
 | AH4 | 系统设置里把「闲置时关闭显示器 / 休眠」设为 1 分钟，让 Agent 跑一轮超过 5 分钟的任务，不碰电脑 | 屏幕熄灭，但 Mac 不休眠，任务跑完；之后空闲时按设置正常休眠 | 手动（需要真实等待系统空闲计时器，沙盒无法模拟） |
 
 ## 已知限制（M1）

@@ -580,6 +580,7 @@ Gilvt.app 从临时位置运行时，所有窗口的 pane 区域上方都有这�
 | `shims_dir` | 字符串或 `null` | 垫片目录 |
 | `shims_error` | 字符串或 `null` | 垫片目录建不起来的原因（页面顶部的黄色横幅） |
 | `buttons` | 数组 | `{ label, enabled, rect }`，顺序固定：0「↻ 刷新」（重新计算 `status`）、1「复制」（复制垫片目录；没有目录时 `enabled` 为假）、2「恢复所有已关闭的提示」（没有关闭过的提示时 `enabled` 为假），3 起每个 `bypassed_by_ttadk` 行一个「复制配置」（复制 `"<kind>": "'<垫片目录>/<name>'"`，即这一行自己的垫片，路径带单引号；`shim_ok` 为假或没有垫片目录时 `enabled` 为假） |
+| `prevent_sleep` | 对象 | 「休眠」小节的开关「Agent 工作时阻止休眠」：`{ on, rect }`，`on` 是 `[agent] prevent_sleep`。点它立即生效（同顶层 `sleep_guard.enabled`）并写入 `config.toml` |
 
 `status` 在打开这一页、点「刷新」和改动命令名之后计算。添加、删除命令名和保存启动命令立即生效（重建垫片，对新开的 pane 生效）并写入 `config.toml` 的 `[agent]` 表；被拒绝时（名字不合法、已在另一组里、`config.toml` 有语法错误）原因在顶层 `notice`（`notice_error` 为真），启动命令的拒绝原因在 `launch.*.error`。复制、恢复提示成功时 `notice` 是一行说明（`notice_error` 为假）。
 

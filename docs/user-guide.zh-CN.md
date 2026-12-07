@@ -568,7 +568,7 @@ install = "ask"          # ask | always | never（见「SSH 远程」）
 # background = "#1b1b26"
 ```
 
-`prevent_sleep`（默认开）：任一 Agent 会话（包括 ssh 远端的）正在思考或执行工具时，gilvt 阻止 Mac 因闲置而休眠，全部空闲后恢复。屏幕仍会按设置熄灭、锁屏；用电池时合上笔记本盖子仍会休眠。用 `pmset -g assertions` 可以看到「gilvt: an Agent is working」。
+`prevent_sleep`（默认开；也可以在设置窗口「⌘ Agent」页的「Agent 工作时阻止休眠」开关里改）：任一 Agent 会话（包括 ssh 远端的）正在思考或执行工具时，gilvt 阻止 Mac 因闲置而休眠，全部空闲后恢复。屏幕仍会按设置熄灭、锁屏；用电池时合上笔记本盖子仍会休眠。用 `pmset -g assertions` 可以看到「gilvt: an Agent is working」。
 
 用 `codex-w` 这类包装脚本启动 Codex 时，把它加进 `codex_commands`（gilvt 才会识别它），并把 `codex_launch` 设为它，恢复和新建就会用它。如果你已经给 `claude` 定义了别名，gilvt 不会覆盖；想让它也被识别，把别名改为 `alias claude='gilvt_agent claude claude --model opus'`。
 

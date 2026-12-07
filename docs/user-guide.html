@@ -823,7 +823,7 @@ install = "ask"          # ask | always | never (see "SSH remote")
 
 [colors]                  # optional: override individual colors on top of the theme
 # background = "#1b1b26"</code></pre>
-  <p><code>prevent_sleep</code> (on by default): while any Agent session — including ones over ssh — is thinking or running a tool, gilvt keeps the Mac from idle-sleeping, and lets it sleep again once they are all idle. The display still turns off and locks as configured; closing a laptop lid on battery still sleeps. <code>pmset -g assertions</code> shows it as “gilvt: an Agent is working”.</p>
+  <p><code>prevent_sleep</code> (on by default; also the “Prevent sleep while Agents work” switch on the Settings window’s Agent page): while any Agent session — including ones over ssh — is thinking or running a tool, gilvt keeps the Mac from idle-sleeping, and lets it sleep again once they are all idle. The display still turns off and locks as configured; closing a laptop lid on battery still sleeps. <code>pmset -g assertions</code> shows it as “gilvt: an Agent is working”.</p>
   <p>If you start Codex through a wrapper script such as <code>codex-w</code>, add it to <code>codex_commands</code> (so gilvt recognizes it) and set <code>codex_launch</code> to it, so resuming and creating use it. If you have already defined an alias for <code>claude</code>, gilvt does not override it; to have it recognized too, change the alias to <code>alias claude='gilvt_agent claude claude --model opus'</code>.</p>
   <p>gilvt’s own state (renames, mutes, panel widths, session index cache) is stored in <code>~/Library/Application Support/gilvt/state/</code>.</p>
 </section>
