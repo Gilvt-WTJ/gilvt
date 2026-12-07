@@ -29,6 +29,7 @@ mod session_center;
 mod session_review;
 mod settings;
 mod settings_window;
+mod sleep_guard;
 mod sidebar;
 mod terminal_element;
 mod terminal_view;

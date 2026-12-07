@@ -351,7 +351,7 @@ When `summary_interval` can't be parsed (or contains non-ASCII characters), it f
 - **Excluded folders**: “+ Add…” picks a directory; click the × on a directory chip to remove it; directories under your home directory are written to the file as `~/…`. Sessions and terminals under these directories are never sent to the model: their cards are shown as usual but without a ✦ block.
 - **Open in Editor**: opens config.toml directly in your default editor.
 
-**Which keys take effect when** (whether set from the Settings window or by editing the file): fonts (`font_family`, `font_size`, `line_height`, `fallback_fonts`), `theme`, `option_as_meta`, `[notify]` and `[monitor]` take effect immediately; `[agent]`'s `claude_launch` / `codex_launch` take effect the next time gilvt types a launch command for you, and `claude_commands` / `codex_commands` are used immediately to recognize foreground Agent processes. `scrollback`, `kitty_keyboard` and `shell` only affect panes opened afterwards; the part of `claude_commands` / `codex_commands` passed to shell integration (which lets the Agent report its state to gilvt) also only takes effect in newly opened panes. Only `shell_integration` requires restarting gilvt.
+**Which keys take effect when** (whether set from the Settings window or by editing the file): fonts (`font_family`, `font_size`, `line_height`, `fallback_fonts`), `theme`, `option_as_meta`, `[notify]` and `[monitor]` take effect immediately; `[agent]`'s `claude_launch` / `codex_launch` take effect the next time gilvt types a launch command for you, and `claude_commands` / `codex_commands` are used immediately to recognize foreground Agent processes, and `prevent_sleep` applies within a second. `scrollback`, `kitty_keyboard` and `shell` only affect panes opened afterwards; the part of `claude_commands` / `codex_commands` passed to shell integration (which lets the Agent report its state to gilvt) also only takes effect in newly opened panes. Only `shell_integration` requires restarting gilvt.
 
 **Privacy**:
 - Off by default; once enabled, only sessions and terminals that are not excluded have their content passed to the CLI.
@@ -553,6 +553,7 @@ claude_commands = ["claude"]            # command names recognized as Agents
 codex_commands = ["codex"]              # add wrapper scripts too, e.g. ["codex", "codex-w"]
 claude_launch = "claude"                # command name typed when resuming / starting new sessions
 codex_launch = "codex"
+prevent_sleep = true                    # keep the Mac awake while an Agent thinks or runs a tool
 
 [notify]
 dock_bounce = true
@@ -566,6 +567,8 @@ install = "ask"          # ask | always | never (see "SSH remote")
 [colors]                  # optional: override individual colors on top of the theme
 # background = "#1b1b26"
 ```
+
+`prevent_sleep` (on by default; also the "Prevent sleep while Agents work" switch on the Settings window's Agent page): while any Agent session — including ones over ssh — is thinking or running a tool, gilvt keeps the Mac from idle-sleeping, and lets it sleep again once they are all idle. The display still turns off and locks as configured; closing a laptop lid on battery still sleeps. `pmset -g assertions` shows it as "gilvt: an Agent is working".
 
 When you start Codex with a wrapper script such as `codex-w`, add it to `codex_commands` (so gilvt recognizes it) and set `codex_launch` to it, so resuming and starting new sessions use it. If you have already defined an alias for `claude`, gilvt doesn't override it; to have it recognized too, change the alias to `alias claude='gilvt_agent claude claude --model opus'`.
 

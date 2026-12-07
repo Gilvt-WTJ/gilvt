@@ -268,6 +268,8 @@ pub struct AgentSettings {
     pub claude_launch: String,
     /// The same for Codex (e.g. a `codex-w` wrapper that ends in `exec codex "$@"`).
     pub codex_launch: String,
+    /// Keep the Mac from idle-sleeping while an Agent works on a turn (`sleep_guard`).
+    pub prevent_sleep: bool,
 }
 
 impl Default for AgentSettings {
@@ -277,6 +279,7 @@ impl Default for AgentSettings {
             codex_commands: vec!["codex".into()],
             claude_launch: "claude".into(),
             codex_launch: "codex".into(),
+            prevent_sleep: true,
         }
     }
 }

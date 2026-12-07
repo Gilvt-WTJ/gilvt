@@ -75,8 +75,21 @@ pub struct DebugState {
     pub chat_process: ChatProcessState,
     /// Automatic updates (Sparkle).
     pub update: UpdateState,
+    /// Idle-sleep prevention while Agents work (`[agent] prevent_sleep`).
+    pub sleep_guard: SleepGuardState,
     /// ssh hosts seen this run.
     pub hosts: Vec<HostState>,
+}
+
+/// Top-level `sleep_guard`.
+#[derive(Debug, Clone, Default, PartialEq, Serialize)]
+pub struct SleepGuardState {
+    /// `[agent] prevent_sleep` (default true).
+    pub enabled: bool,
+    /// gilvt holds a `PreventUserIdleSystemSleep` assertion now.
+    pub active: bool,
+    /// Live sessions mid-turn (thinking or running a tool) that keep the Mac awake.
+    pub sessions: usize,
 }
 
 /// Top-level `update`.
@@ -1558,6 +1571,14 @@ pub struct SettingsAgent {
     pub shims_error: Option<String>,
     /// 0 刷新, 1 复制 (the shims directory), 2 恢复所有已关闭的提示, 3.. 复制配置 of each ttadk row.
     pub buttons: Vec<SettingsButton>,
+    /// The 「Agent 工作时阻止休眠」 switch (`[agent] prevent_sleep`).
+    pub prevent_sleep: PreventSleepSwitch,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct PreventSleepSwitch {
+    pub on: bool,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1709,7 +1730,7 @@ pub struct SettingsTest {
 
 /// The top-level fields, from plain data; `windows` is filled in by the caller.
 pub fn top_level(pid: u32, front: bool, badge: Option<&str>, bounces: u64) -> DebugState {
-    DebugState { version: VERSION, pid, front, dock_badge: badge.map(str::to_string), dock_bounces: bounces, pending: Vec::new(), theme: None, windows: Vec::new(), settings: None, chat_process: ChatProcessState::default(), update: UpdateState::default(), hosts: Vec::new() }
+    DebugState { version: VERSION, pid, front, dock_badge: badge.map(str::to_string), dock_bounces: bounces, pending: Vec::new(), theme: None, windows: Vec::new(), settings: None, chat_process: ChatProcessState::default(), update: UpdateState::default(), sleep_guard: SleepGuardState::default(), hosts: Vec::new() }
 }
 
 /// Takes the snapshot. `tail_lines` is how much of each pane's screen to include.
@@ -1731,6 +1752,7 @@ pub fn collect(tail_lines: u16, cx: &mut App) -> DebugState {
     state.windows = collect::windows(tail_lines as usize, cx);
     state.settings = collect::settings(cx);
     state.chat_process = crate::monitor::chat::process_state(cx);
+    state.sleep_guard = crate::sleep_guard::debug(cx);
     state.update = crate::updater::debug(cx);
     state.hosts = cx.try_global::<crate::remote::RemoteHosts>().map(|r| host_states(r, &|h| cx.try_global::<crate::agents::Agents>().map_or(0, |a| a.remote_follow_count(h)), &|h| crate::remote::watch::count(h, cx))).unwrap_or_default();
     state

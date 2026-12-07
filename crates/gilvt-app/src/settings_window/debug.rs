@@ -121,6 +121,7 @@ fn agent(view: &agent_page::AgentView, settings: &Settings, at: &dyn Fn(RectId) 
     let mut enabled = vec![true, view.shims_dir.is_some(), view.can_restore];
     enabled.extend(view.copy_rows().map(|(_, r)| agent_page::copy_config(r, view.shims_dir.as_deref()).is_some()));
     SettingsAgent {
+        prevent_sleep: crate::debug_state::PreventSleepSwitch { on: settings.agent.prevent_sleep, rect: at(RectId::SettingsAgentPreventSleep) },
         commands: AgentCommands {
             claude: chips(0, &settings.agent.claude_commands),
             codex: chips(1, &settings.agent.codex_commands),
