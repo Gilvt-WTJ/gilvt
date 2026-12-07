@@ -763,6 +763,12 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    fn toggle_prevent_sleep(&mut self, cx: &mut Context<Self>) {
+        let on = !cx.global::<AppSettings>().0.agent.prevent_sleep;
+        self.notice = config_file::set_prevent_sleep(on, cx).err().map(|text| Notice { error: true, text });
+        cx.notify();
+    }
+
     /// Opens a text box of the page: the box before a 「+」, or a launch command.
     pub(super) fn start_agent_input(&mut self, field: AgentField, window: &mut Window, cx: &mut Context<Self>) {
         let (current, placeholder) = match field {
@@ -993,6 +999,33 @@ impl SettingsWindow {
             launch = launch.child(row(k, kind_label(kind), control, None));
         }
         out.push(launch.into_any_element());
+
+        let on = settings.agent.prevent_sleep;
+        let switch = div()
+            .id("settings-agent-prevent-sleep")
+            .relative()
+            .children(rects::recorder(RectId::SettingsAgentPreventSleep))
+            .flex_none()
+            .w(px(30.))
+            .h(px(17.))
+            .rounded(px(9.))
+            .bg(if on { k.accent } else { k.seg_on })
+            .child(div().absolute().top(px(2.)).when(on, |d| d.right(px(2.))).when(!on, |d| d.left(px(2.))).size(px(13.)).rounded(px(7.)).bg(gpui::white()))
+            .when(readonly, |d| d.opacity(0.5))
+            .when(!readonly, |d| d.cursor_pointer().on_click(cx.listener(|view, _: &ClickEvent, _, cx| view.toggle_prevent_sleep(cx))));
+        out.push(
+            section(k, t("休眠", "Sleep"))
+                .child(row(
+                    k,
+                    t("Agent 工作时阻止休眠", "Prevent sleep while Agents work"),
+                    switch,
+                    Some(t(
+                        "Agent（包括 ssh 远端的）思考或执行工具时，Mac 不会因闲置而休眠；屏幕仍会熄灭、锁屏，用电池时合盖仍会休眠。",
+                        "While an Agent (including one over ssh) is thinking or running a tool, the Mac does not sleep when idle. The display still turns off and locks; closing the lid on battery still sleeps.",
+                    ).into()),
+                ))
+                .into_any_element(),
+        );
 
         let can_restore = can_restore(cx);
         let mut status = section(k, t("状态", "Status")).child(
@@ -1577,6 +1610,27 @@ mod tests {
         assert!(text.contains("codex_commands = [\"codex\", \"cw\"]"), "{text}");
         w.update(cx, |view, _, cx| view.add_agent_command(gilvt_agent::AgentKind::Codex, "bad name".into(), cx)).unwrap();
         assert!(!std::fs::read_to_string(&path).unwrap().contains("bad name"));
+    }
+
+    #[gpui::test]
+    fn the_prevent_sleep_switch_applies_and_writes_the_file(cx: &mut gpui::TestAppContext) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("config.toml");
+        let w = open(cx, path.clone(), None);
+        let on = |cx: &mut TestAppContext| cx.update(|cx| cx.global::<AppSettings>().0.agent.prevent_sleep);
+        assert!(on(cx), "on by default");
+        w.update(cx, |view, window, cx| {
+            view.show_page(Page::Agent, window, cx);
+            view.toggle_prevent_sleep(cx);
+        })
+        .unwrap();
+        assert!(!on(cx));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("prevent_sleep = false"));
+        let s = cx.update(|cx| w.read(cx).unwrap().debug_state(None, true, 0.0, &Default::default(), cx));
+        assert!(!s.agent.unwrap().prevent_sleep.on);
+        w.update(cx, |view, _, cx| view.toggle_prevent_sleep(cx)).unwrap();
+        assert!(on(cx));
+        assert!(std::fs::read_to_string(&path).unwrap().contains("prevent_sleep = true"));
     }
 
     #[gpui::test]

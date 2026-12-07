@@ -706,6 +706,9 @@ async fn poll_loop(cx: &mut AsyncApp) {
     let mut ticks = 0u32;
     loop {
         cx.background_executor().timer(POLL).await;
+        if cx.update(crate::sleep_guard::sync).is_err() {
+            return;
+        }
         // ✦ summaries: turn the last second's changes into refresh decisions (S2 §4.5).
         if cx.update(crate::monitor::summaries::tick).is_err() {
             return;
@@ -927,6 +930,7 @@ fn after_changes(changes: Vec<Change>, cx: &mut App) {
     let cmds = agents.remote_follows.sync(&remote, Instant::now());
     run_follow_cmds(cmds, cx);
     resolve_projects(cx);
+    crate::sleep_guard::sync(cx);
     cx.defer(workspace::notify_all);
 }
 

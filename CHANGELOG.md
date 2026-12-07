@@ -9,6 +9,7 @@ breaking changes; they are called out under **Changed**.
 
 ### Added
 
+- gilvt keeps the Mac from idle-sleeping while Claude Code or Codex is working on a turn (thinking or running a tool), locally or over ssh, and lets it sleep again when they are idle. The display still sleeps and locks. On by default; turn it off on the Settings window's Agent page or with `[agent] prevent_sleep = false`.
 - Drag tabs along the tab bar to reorder them: a tab dropped on another takes its place, and one dropped on the empty end of the bar moves to the end. The active tab stays active.
 
 ## [0.6.0] - 2026-11-25

@@ -493,6 +493,25 @@ pub fn set_agent_launch(kind: gilvt_agent::AgentKind, launch: String, cx: &mut A
     Ok(())
 }
 
+/// Sets `[agent] prevent_sleep` (the Agent page's switch): applies at once, then goes into the file.
+pub fn set_prevent_sleep(on: bool, cx: &mut App) -> Result<(), String> {
+    if readonly(cx) {
+        return Err(crate::i18n::text(
+            "config.toml 有语法错误，修好之前不能修改",
+            "config.toml has a syntax error and cannot be changed until it is fixed",
+        )
+        .into());
+    }
+    let mut settings = cx.global::<AppSettings>().0.clone();
+    settings.agent.prevent_sleep = on;
+    apply_settings(settings, cx);
+    crate::sleep_guard::sync(cx);
+    let change = Changes { agent: vec![("prevent_sleep", edit::TomlValue::Bool(on))], ..Changes::default() };
+    let pending = cx.global::<ConfigFile>().unsaved.then(&change);
+    write(pending, cx);
+    Ok(())
+}
+
 fn refresh_all(cx: &mut App) {
     for handle in cx.windows() {
         let _ = handle.update(cx, |_, window, _| window.refresh());

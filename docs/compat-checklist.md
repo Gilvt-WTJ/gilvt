@@ -648,6 +648,18 @@ pane 的 PATH 最前是 gilvt 的垫片目录（`~/Library/Application Support/g
 | AG5 | 在 ssh 里运行的 Claude 上拖入 `.md` | 不插入 `@` 引用（本地路径远端看不到）：与 ssh 里其他程序相同 | [AG5](../tests/gui/cases/AG/AG5.md) |
 | AG6 | 在 Claude Code 里用 macOS 听写（中文、英文各一句） | 说话时文字实时出现在 Claude 的输入框（预编辑），停下后上屏 | 手动（需要麦克风与真实语音） |
 
+## AH. Agent 工作时阻止空闲休眠
+
+`[agent] prevent_sleep`（默认 `true`）：任一存活会话（本机或 ssh 远端）处于思考中 / 执行工具时，gilvt 持有一个 IOKit `PreventUserIdleSystemSleep` 断言，全部回到空闲 / 等待授权 / 结束后释放。只阻止空闲导致的系统休眠，屏幕照常熄灭和锁屏；用电池合盖仍会休眠。一轮超过 60 分钟没有任何状态变化（丢了 `Stop` hook）就不再算数。gilvt 退出时系统自动收回断言。
+
+| # | 操作 | 期望 | 用例 |
+|---|------|------|------|
+| AH1 | 运行 `claude`，让它思考，然后等它回到空闲 | 思考期间 `pmset -g assertions` 里有「gilvt: an Agent is working」；空闲后消失 | [AH1](../tests/gui/cases/AH/AH1.md) |
+| AH2 | `[agent] prevent_sleep = false`，再让 Agent 思考 | 不持有断言 | [AH2](../tests/gui/cases/AH/AH2.md) |
+| AH3 | 在 ssh 远端运行 `claude` 并让它思考 | 同 AH1：远端会话也阻止本机休眠 | [AH3](../tests/gui/cases/AH/AH3.md) |
+| AH5 | `⌘,` →「⌘ Agent」，点「Agent 工作时阻止休眠」开关 | 开关关上，`config.toml` 写入 `prevent_sleep = false`，立即生效；再点一次恢复 | [AH5](../tests/gui/cases/AH/AH5.md) |
+| AH4 | 系统设置里把「闲置时关闭显示器 / 休眠」设为 1 分钟，让 Agent 跑一轮超过 5 分钟的任务，不碰电脑 | 屏幕熄灭，但 Mac 不休眠，任务跑完；之后空闲时按设置正常休眠 | 手动（需要真实等待系统空闲计时器，沙盒无法模拟） |
+
 ## AI. 拖动标签调整顺序
 
 按住标签拖到另一个标签上松开，它就占那个标签的位置（中间的标签依次挪开）；拖到「+」右边的空白处松开，就移到最后。拖动经过的位置左边显示一条强调色竖线。当前标签保持不变（跟着它的标签走），只点不拖仍是切换标签。

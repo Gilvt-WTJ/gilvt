@@ -352,7 +352,7 @@ exclude_paths = []        # 这些目录下的会话 / 终端不总结，支持 
 - **排除目录**：「＋ 添加…」选目录；点目录标签上的 × 移除；写入文件时放在用户目录下的写成 `~/…` 形式。这些目录下的会话和终端不会送给模型：卡片照常显示，但没有 ✦ 块。
 - **在编辑器中打开**：用你的默认编辑器直接打开 config.toml。
 
-**哪些键何时生效**（无论来自设置窗口还是手改文件）：字体（`font_family`、`font_size`、`line_height`、`fallback_fonts`）、`theme`、`option_as_meta`、`[notify]`、`[monitor]` 立即生效；`[agent]` 的 `claude_launch` / `codex_launch` 从下一次 gilvt 替你输入启动命令起生效，`claude_commands` / `codex_commands` 立即用于识别前台的 Agent 进程。`scrollback`、`kitty_keyboard`、`shell` 只影响之后新开的 pane；`claude_commands` / `codex_commands` 交给 shell 集成的部分（让 Agent 向 gilvt 报告状态）也只在新开的 pane 里生效。只有 `shell_integration` 要重启 gilvt 才生效。
+**哪些键何时生效**（无论来自设置窗口还是手改文件）：字体（`font_family`、`font_size`、`line_height`、`fallback_fonts`）、`theme`、`option_as_meta`、`[notify]`、`[monitor]` 立即生效；`[agent]` 的 `claude_launch` / `codex_launch` 从下一次 gilvt 替你输入启动命令起生效，`claude_commands` / `codex_commands` 立即用于识别前台的 Agent 进程，`prevent_sleep` 一秒内生效。`scrollback`、`kitty_keyboard`、`shell` 只影响之后新开的 pane；`claude_commands` / `codex_commands` 交给 shell 集成的部分（让 Agent 向 gilvt 报告状态）也只在新开的 pane 里生效。只有 `shell_integration` 要重启 gilvt 才生效。
 
 **隐私**：
 - 默认关闭；开启后只有未排除的会话和终端才会把内容交给 CLI。
@@ -554,6 +554,7 @@ claude_commands = ["claude"]            # 被识别为 Agent 的命令名
 codex_commands = ["codex"]              # 包装脚本也写进来，如 ["codex", "codex-w"]
 claude_launch = "claude"                # 恢复 / 新建时输入的命令名
 codex_launch = "codex"
+prevent_sleep = true                    # Agent 思考 / 执行工具时阻止 Mac 空闲休眠
 
 [notify]
 dock_bounce = true
@@ -567,6 +568,8 @@ install = "ask"          # ask | always | never（见「SSH 远程」）
 [colors]                  # 可选：在主题之上单项覆盖
 # background = "#1b1b26"
 ```
+
+`prevent_sleep`（默认开；也可以在设置窗口「⌘ Agent」页的「Agent 工作时阻止休眠」开关里改）：任一 Agent 会话（包括 ssh 远端的）正在思考或执行工具时，gilvt 阻止 Mac 因闲置而休眠，全部空闲后恢复。屏幕仍会按设置熄灭、锁屏；用电池时合上笔记本盖子仍会休眠。用 `pmset -g assertions` 可以看到「gilvt: an Agent is working」。
 
 用 `codex-w` 这类包装脚本启动 Codex 时，把它加进 `codex_commands`（gilvt 才会识别它），并把 `codex_launch` 设为它，恢复和新建就会用它。如果你已经给 `claude` 定义了别名，gilvt 不会覆盖；想让它也被识别，把别名改为 `alias claude='gilvt_agent claude claude --model opus'`。
 

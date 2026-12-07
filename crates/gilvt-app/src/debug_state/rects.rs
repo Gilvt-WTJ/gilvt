@@ -226,6 +226,8 @@ pub enum RectId {
     SettingsAgentLaunch(usize),
     /// Button n: 0 刷新, 1 复制垫片目录, 2 恢复所有已关闭的提示, 3.. 「复制配置」 of each ttadk status row.
     SettingsAgentButton(usize),
+    /// The 「Agent 工作时阻止休眠」 switch.
+    SettingsAgentPreventSleep,
 }
 
 /// The buttons of the Session Center's review (header, page edges, action bar and snooze menu).
