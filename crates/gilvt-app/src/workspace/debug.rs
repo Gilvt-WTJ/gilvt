@@ -79,6 +79,7 @@ impl Workspace {
             sidebar,
             tabs,
             tab_bar: rect(RectId::TabBar),
+            tab_bar_end: rect(RectId::TabBarEnd),
             context_menu: self.debug_menu(&rect, cx),
             overlay: self.debug_overlay(info.modifiers, &rect, cx),
             inspector: self.debug_inspector(&rect, cx),

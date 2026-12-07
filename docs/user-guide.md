@@ -111,6 +111,7 @@ The window has three columns: the sidebar is the session overview, the center ho
 | Key | Action |
 |---|---|
 | `⌘T` / `⌘N` | New tab / new window |
+| Drag a tab | Reorder tabs: a tab dropped on another takes its place; dropped on the empty space right of the last tab, it moves to the end |
 | `⌘,` | Settings window (“Appearance” themes, “Monitor”) |
 | `⌘D` / `⌘⇧D` | Split right / split down |
 | `⌘⌥←↑→↓` | Move pane focus |

@@ -99,6 +99,7 @@ fn window() -> WindowState {
             rect: Some([248.0, 30.0, 140.0, 26.0]),
         }],
         tab_bar: Some([240.0, 28.0, 600.0, 30.0]),
+        tab_bar_end: None,
         context_menu: Some(Menu { items: vec![MenuItem { label: "静音这个会话的通知".into(), checked: false, enabled: true, rect: None }] }),
         overlay: Some(Overlay::Sessions {
             query: String::new(),
@@ -287,6 +288,7 @@ fn window_json_shape() {
             "rect": [248.0, 30.0, 140.0, 26.0]
         }],
         "tab_bar": [240.0, 28.0, 600.0, 30.0],
+        "tab_bar_end": null,
         "context_menu": {"items": [{"label": "静音这个会话的通知", "checked": false, "enabled": true, "rect": null}]},
         "overlay": {
             "kind": "sessions", "query": "", "selected": 0, "items": 1, "filter": {"scope": "current", "stale": true, "archived": true},

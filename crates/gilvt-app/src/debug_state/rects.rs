@@ -38,6 +38,8 @@ pub enum RectId {
     Tab(usize),
     /// The whole tab bar (where a dragged pane header drops to get a tab of its own).
     TabBar,
+    /// The empty end of the tab bar, right of 「+」: a tab dropped there moves to the end.
+    TabBarEnd,
     /// The header of a pinned preview or editor pane: the handle dragged onto the tab bar.
     PaneHeader(PaneId),
     /// The pane area's edge with the inspector.
