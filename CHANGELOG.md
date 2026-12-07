@@ -7,6 +7,8 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-06
+
 ### Added
 
 - gilvt keeps the Mac from idle-sleeping while Claude Code or Codex is working on a turn (thinking or running a tool), locally or over ssh, and lets it sleep again when they are idle. The display still sleeps and locks. On by default; turn it off on the Settings window's Agent page or with `[agent] prevent_sleep = false`.
@@ -159,7 +161,8 @@ First public release.
   downloads, and installs when you quit gilvt, so running agents are never interrupted; "Check for
   Updates…" in the app menu, and `[update] mode = "download" | "check" | "off"` in `config.toml`.
 
-[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.6.0...main
+[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.7.0...main
+[0.7.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.4.1...v0.5.0
