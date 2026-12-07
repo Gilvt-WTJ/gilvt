@@ -620,7 +620,7 @@ exclude_paths = []        # sessions / terminals under these directories are nev
     <li><strong>Excluded directories</strong>: “+ Add…” picks a directory; click the × on a directory chip to remove it; when written to the file, directories under your home directory are written as <code>~/…</code>. Sessions and terminals under these directories are never sent to the model: their cards show as usual, but without a ✦ block.</li>
     <li><strong>Open in Editor</strong>: opens config.toml directly in your default editor.</li>
   </ul>
-  <p><strong>When each key takes effect</strong> (whether it comes from the settings window or from editing the file): fonts (<code>font_family</code>, <code>font_size</code>, <code>line_height</code>, <code>fallback_fonts</code>), <code>theme</code>, <code>option_as_meta</code>, <code>[notify]</code> and <code>[monitor]</code> take effect immediately; <code>claude_launch</code> / <code>codex_launch</code> under <code>[agent]</code> apply from the next time gilvt types a launch command for you, and <code>claude_commands</code> / <code>codex_commands</code> are used immediately to recognize foreground Agent processes. <code>scrollback</code>, <code>kitty_keyboard</code> and <code>shell</code> only affect panes opened afterwards; the part of <code>claude_commands</code> / <code>codex_commands</code> handed to shell integration (which lets Agents report their state to gilvt) also applies only in newly opened panes. Only <code>shell_integration</code> requires restarting gilvt.</p>
+  <p><strong>When each key takes effect</strong> (whether it comes from the settings window or from editing the file): fonts (<code>font_family</code>, <code>font_size</code>, <code>line_height</code>, <code>fallback_fonts</code>), <code>theme</code>, <code>option_as_meta</code>, <code>[notify]</code> and <code>[monitor]</code> take effect immediately; <code>claude_launch</code> / <code>codex_launch</code> under <code>[agent]</code> apply from the next time gilvt types a launch command for you, and <code>claude_commands</code> / <code>codex_commands</code> are used immediately to recognize foreground Agent processes, and <code>prevent_sleep</code> applies within a second. <code>scrollback</code>, <code>kitty_keyboard</code> and <code>shell</code> only affect panes opened afterwards; the part of <code>claude_commands</code> / <code>codex_commands</code> handed to shell integration (which lets Agents report their state to gilvt) also applies only in newly opened panes. Only <code>shell_integration</code> requires restarting gilvt.</p>
   <p><strong>Privacy</strong>:</p>
   <ul>
     <li>Off by default; when on, only sessions and terminals that are not excluded have their content handed to the CLI.</li>
@@ -810,6 +810,7 @@ claude_commands = ["claude"]            # command names recognized as Agents
 codex_commands = ["codex"]              # add wrapper scripts too, e.g. ["codex", "codex-w"]
 claude_launch = "claude"                # command name typed when resuming / creating
 codex_launch = "codex"
+prevent_sleep = true                    # keep the Mac awake while an Agent thinks or runs a tool
 
 [notify]
 dock_bounce = true
@@ -822,6 +823,7 @@ install = "ask"          # ask | always | never (see "SSH remote")
 
 [colors]                  # optional: override individual colors on top of the theme
 # background = "#1b1b26"</code></pre>
+  <p><code>prevent_sleep</code> (on by default): while any Agent session — including ones over ssh — is thinking or running a tool, gilvt keeps the Mac from idle-sleeping, and lets it sleep again once they are all idle. The display still turns off and locks as configured; closing a laptop lid on battery still sleeps. <code>pmset -g assertions</code> shows it as “gilvt: an Agent is working”.</p>
   <p>If you start Codex through a wrapper script such as <code>codex-w</code>, add it to <code>codex_commands</code> (so gilvt recognizes it) and set <code>codex_launch</code> to it, so resuming and creating use it. If you have already defined an alias for <code>claude</code>, gilvt does not override it; to have it recognized too, change the alias to <code>alias claude='gilvt_agent claude claude --model opus'</code>.</p>
   <p>gilvt’s own state (renames, mutes, panel widths, session index cache) is stored in <code>~/Library/Application Support/gilvt/state/</code>.</p>
 </section>
