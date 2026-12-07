@@ -1,8 +1,6 @@
-# Homebrew cask. The published copy lives in the tap repo Gilvt-WTJ/homebrew-gilvt (Casks/gilvt.rb);
-# keep the two identical. After each release, set `version` and `sha256` there (HACKING.md, 发一个新版本).
 cask "gilvt" do
-  version "0.6.0"
-  sha256 "a3bf17b9c8c27b526b29d96e6fd8e337308c70ca02b83ddf1271a988ccc73e65"
+  version "0.7.0"
+  sha256 "3a9c766cd286b83f34b5ee992fa3205366c322ed4b2d0c05047584f583a2c5c9"
 
   url "https://github.com/Gilvt-WTJ/gilvt/releases/download/v#{version}/Gilvt-#{version}.dmg"
   name "gilvt"
