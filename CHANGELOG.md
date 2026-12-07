@@ -7,6 +7,10 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- Drag tabs along the tab bar to reorder them: a tab dropped on another takes its place, and one dropped on the empty end of the bar moves to the end. The active tab stays active.
+
 ## [0.6.0] - 2026-11-25
 
 ### Changed

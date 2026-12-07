@@ -14,6 +14,7 @@ mod editor;
 pub mod marks;
 mod new_agent;
 mod pane_drag;
+mod tab_drag;
 mod remote_files;
 pub mod nav;
 mod remote_resume;
@@ -813,6 +814,7 @@ impl Workspace {
         let muted = hsla(mix(p.foreground, p.background, 0.45));
         let theme = crate::theme::current(cx);
         let drop_bg = hsla(mix(mix(p.background, p.foreground, 0.06), p.ansi[4], 0.25));
+        let drop_line = hsla(p.ansi[4]);
         // A pane header dropped anywhere on the bar moves that pane into a tab of its own (`pane_drag.rs`).
         let mut bar = div()
             .id("tab-bar")
@@ -849,6 +851,10 @@ impl Workspace {
                     .bg(if is_active { active_bg } else { bar_bg })
                     .text_color(if is_active { hsla(p.foreground) } else { muted })
                     .on_click(cx.listener(move |ws, _, window, cx| ws.activate(i, window, cx)))
+                    // Drag a tab along the bar to reorder (`tab_drag.rs`): dropped here, it takes this tab's place.
+                    .on_drag(tab_drag::DraggedTab { index: i, title: title.to_string() }, |d, _, _, cx| cx.new(|_| d.clone()))
+                    .drag_over::<tab_drag::DraggedTab>(move |style, _, _, _| style.border_l_2().border_color(drop_line))
+                    .on_drop(cx.listener(move |ws, dragged: &tab_drag::DraggedTab, _, cx| ws.drop_tab(dragged.index, i, cx)))
                     .children(dot.map(|m| div().flex_none().size(px(7.)).rounded_full().bg(hsla(m.color(&theme.ui)))))
                     .child(
                         div()
@@ -884,6 +890,17 @@ impl Workspace {
                     let cwd = ws.focused_cwd(cx);
                     ws.open_tab(cwd, window, cx);
                 })),
+        )
+        // The rest of the bar: a tab dropped past the last one goes to the end.
+        .child(
+            div()
+                .id("tab-bar-end")
+                .relative()
+                .children(rects::recorder(RectId::TabBarEnd))
+                .flex_1()
+                .h(px(26.))
+                .drag_over::<tab_drag::DraggedTab>(move |style, _, _, _| style.border_l_2().border_color(drop_line))
+                .on_drop(cx.listener(|ws, dragged: &tab_drag::DraggedTab, _, cx| ws.drop_tab(dragged.index, usize::MAX, cx))),
         )
     }
 }

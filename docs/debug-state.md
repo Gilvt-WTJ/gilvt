@@ -38,6 +38,7 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 | `sidebar` | 对象 | 左栏，见下 |
 | `tabs` | 数组 | 标签，按标签栏顺序，见下 |
 | `tab_bar` | rect 或 `null` | 整个标签栏：把固定预览 / 编辑器 pane 的标题栏（`panes[].header`）拖到这里松开，这个 pane 就移到原标签右边的新标签里 |
+| `tab_bar_end` | rect 或 `null` | 标签栏「+」右边的空白：把一个标签（`tabs[].rect`）拖到这里松开，它就移到最后；拖到另一个标签上松开，它占那个标签的位置 |
 | `context_menu` | 对象或 `null` | 打开着的 gpui 自绘右键菜单：左栏行菜单，或 ⌘⇧R 会话面板的行菜单 |
 | `overlay` | 对象或 `null` | pane 区域上最上层的浮层 |
 | `inspector` | 对象 | 右侧检查器 |

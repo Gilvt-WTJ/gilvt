@@ -210,6 +210,8 @@ pub struct WindowState {
     pub tabs: Vec<Tab>,
     /// The tab bar: dropping a dragged pane header (`panes[].header`) on it moves the pane into a tab of its own.
     pub tab_bar: Option<Rect4>,
+    /// The empty end of the tab bar (right of 「+」): a tab dragged there moves to the end.
+    pub tab_bar_end: Option<Rect4>,
     /// The gpui-drawn right-click menu that is open, if any.
     pub context_menu: Option<Menu>,
     pub overlay: Option<Overlay>,
