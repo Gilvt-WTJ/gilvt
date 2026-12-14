@@ -1,6 +1,6 @@
 # 项目看板（Project Board）设计
 
-日期：2026-12-14　状态：设计待批准（第 2 版：全局一块看板 + 线路图视图）
+日期：2026-12-14　状态：设计待批准（第 3 版：全局一块看板 + 线路图视图 + SQLite 存储）
 样稿：https://claude.ai/artifact/8W9gAYNUSGTBvWM7fwmZs4（方案 A）
 
 ## 1. 为什么要做
@@ -46,65 +46,38 @@ gilvt 需要一个**跨会话、跨项目、不被 compact 冲掉**的进展视�
 ## 4. 数据模型与存储
 
 ### 4.1 位置与项目
-- 看板文件：`~/Library/Application Support/gilvt/board.md`（与其他状态文件同目录，不进仓库）。
+- 看板数据：`~/Library/Application Support/gilvt/board.db`（SQLite，与其他状态文件同目录，不进仓库）。
 - **项目** = 一个目录：在 git 仓库里时是主工作区根（`git rev-parse --git-common-dir` 的上一级，所有 worktree 归到同一个项目）；不在 git 仓库里时就是 cwd。
 - 项目名默认取目录名，可在界面里改名；目录被移走时项目保留，标「目录不存在」。
 
-### 4.2 层级与字段
-项目 → 任务 → change；change 也可以直接属于项目（「未分组」）。
+### 4.2 为什么是 SQLite
+最初是单个 Markdown 文件（放在仓库里时可提交、可手改）。改成全局一块看板后这些好处消失，而单文件的代价随历史增长：每次改状态都要整份重写、容错解析复杂、「某会话关联了哪些卡片」「项目进度」等查询都要全量解析。SQLite 提供事务、WAL 并发、按行增量写和索引查询。
 
-| 字段 | 说明 |
-|------|------|
-| `id` | 全局递增短号 `#12`，任务和 change 共用编号空间（跨项目唯一，CLI 不必带项目） |
-| `title` | 一行 |
-| `status` | `todo` / `doing` / `done` / `dropped`（任务可省略 = 由 change 汇总） |
-| 备注 | 自由文本；状态变化作为带时间戳的备注追加，构成「经过」 |
-| 会话关联 | `agent` + 完整会话 ID + 关联方式（created / started / done / manual）+ 时间 |
-| 顺序 | 文件中行的先后（线上站点的先后） |
+**依赖**：`rusqlite`，开启 `bundled` 特性——SQLite 源码编译进 gilvt 的二进制，**用户机器上不需要安装 sqlite**，安装包和自动更新流程不变。代价：二进制约增大 1 MB；首次编译多出约十几秒的 C 编译。不链接 macOS 系统的 `libsqlite3`，避免随系统版本变化。
 
-### 4.3 文件格式（v1 语法）
+### 4.3 表结构（schema v1）
 
-```markdown
-<!-- gilvt board v1 — 由 gilvt 维护，可以手改，保持每行格式即可 -->
-# 看板
+| 表 | 列 |
+|----|----|
+| `meta` | `key`, `value`（含 `schema_version`） |
+| `projects` | `id`, `path`（唯一）, `name`, `color`, `order`, `created_at` |
+| `cards` | `id`（全局递增，任务与 change 共用）, `project_id`, `parent_id`（change 所属任务；NULL = 任务或未分组）, `kind`（task/change）, `title`, `status`（todo/doing/done/dropped；任务可为 NULL = 由 change 汇总）, `notes`（「要做什么 / 定了什么」）, `order`, `created_at`, `updated_at` |
+| `events` | `id`, `card_id`, `at`, `kind`（created/started/done/dropped/reopened/note/moved/renamed）, `text`, `agent`, `session_id` |
+| `card_sessions` | `card_id`, `agent`, `session_id`, `role`（created/started/done/manual）, `at`；索引 `(agent, session_id)` |
 
-# 项目 gilvt
-  path: /Users/me/Workplace/gilvt
+- 详情面板的「经过」= 该卡片的 `events`；「结论」= 最后一条 done 事件的 `text`，没有则取 `notes`。
+- 删除卡片是真删除（连同事件），界面需确认。
 
-## [~] #3 项目看板
-  > 任务自己的备注
-  @ claude 9f2c1a7e-…(完整 ID) created 2026-12-14T10:02
+### 4.4 并发与迁移
+- 打开时设 `journal_mode=WAL`、`busy_timeout=2000`。每个写者（app、连不上 app 的 CLI、另一个 gilvt 实例）每次操作一个事务；不再需要自己的锁文件。
+- CLI 能通过 `GILVT_SOCKET` 连上 app 时交给 app 做（为了记录会话归属）；连不上就自己开库直写，不记会话。
+- 注入 hook 以只读方式打开（`SQLITE_OPEN_READONLY`），只做一次查询。
+- app 通过 `PRAGMA data_version` 轮询（或写后通知）发现其他写者的修改并刷新界面。
+- `schema_version` 递增迁移；遇到比自己新的版本时只读打开并在界面提示「看板由更新版本的 gilvt 写入」，不降级写入。
+- 数据库打不开 / 损坏时：改名为 `board.db.bad-<时间>`，新建空库，界面提示一次；不静默丢弃。
 
-- [x] #4 数据模型与 board.md 读写
-  > 2026-12-14 11:40 done: 选了单文件 Markdown
-  @ claude 9f2c1a7e-… started 2026-12-14T10:05
-  @ claude 9f2c1a7e-… done 2026-12-14T11:40
-- [~] #5 gilvt board 命令行
-- [ ] #6 看板界面
-- [-] #7 MCP 包装
-
-## 未分组
-- [ ] #9 修 drop 提示
-
-# 项目 devbox 工具
-  path: /Users/me/code/devbox-tools
-...
-```
-
-规则：
-- `# 项目 <名字>` 开始一个项目，紧跟缩进的 `path: <绝对路径>`（项目的唯一键）。
-- `## [状态] #id 标题` 是任务；`## 未分组` 是保留标题，写在该项目最后。
-- `- [状态] #id 标题` 是 change，属于上方最近的任务。状态标记：`[ ]` todo、`[~]` doing、`[x]` done、`[-]` dropped。
-- 卡片下缩进两格：`> ` 开头是备注；`@ ` 开头是会话关联 `@ <agent> <会话 ID> <方式> <本地 ISO 时间>`。
-- 下一个 id = 文件中最大 id + 1。
-- 无法识别的行保留在原位（挂在上方最近的卡片后），界面顶部提示「第 N 行无法识别」，写回时原样保留。
-- 头注释里的 `v1` 是格式版本。
-
-### 4.4 并发
-- 每个写者（app、连不上 app 的 CLI、另一个 gilvt 实例）写入时都持有 `board.lock`（flock），锁内重新读文件、应用这一次**增量**操作（设状态、追加备注、插入卡片、移动），写临时文件后原子 rename。
-- CLI 能通过 `GILVT_SOCKET` 连上 app 时交给 app 做（为了记录会话归属）；连不上就自己加锁直写，不记会话。
-- 界面没有「未保存」状态：每次编辑立即作为一次增量写入。
-- app 监听文件变化并重新加载；自己写入引起的事件忽略。
+### 4.5 导出
+`gilvt board export [--project <路径或名字>]` 输出人可读的 Markdown（项目 → `## [状态] #id 任务` → `- [状态] #id change`，下挂 `> ` 备注 / 经过与 `@ ` 会话），用于查看全文、备份或提交到某个仓库。v1 不提供导入，不支持手改数据库。
 
 ## 5. `gilvt board` 命令行
 
@@ -121,6 +94,7 @@ gilvt board done <id> [--note <text>]
 gilvt board drop <id> [--note <text>]
 gilvt board note <id> <text>     # 追加备注（带时间戳）
 gilvt board next                 # 当前项目最靠前的可开工 change 及其任务上下文
+gilvt board export [--project <p>] # 导出 Markdown
 ```
 
 - `add` 不带 `--under` 时加到当前项目的「未分组」；当前项目不存在时自动创建。
@@ -133,7 +107,7 @@ gilvt board next                 # 当前项目最靠前的可开工 change 及�
 ## 6. 让 Agent 记得用：上下文注入
 
 - 新增一个**同步**的 SessionStart 上下文 hook（与现有 fire-and-forget 状态 hook 分开），在 `startup` / `resume` / `compact` 时输出**当前项目**的看板摘要（进行中 + 待做，最多约 15 行）和一句用法提示，作为 `additionalContext`。当前项目不在看板上或为空时不输出。
-- 只读文件、不经 app，<50ms；失败时不输出、返回 0。
+- 只读打开数据库、不经 app，<50ms；失败时不输出、返回 0。
 - Codex 的 SessionStart 是否支持注入、字段名，以 fixture 为准；不支持则只靠约定。
 - `gilvt board --help` 末尾附一段可粘贴到 `CLAUDE.md` / `AGENTS.md` 的约定；gilvt 不自动改这些文件。
 - 配置 `[board] inject_context = true`（默认开）。
@@ -202,12 +176,12 @@ gilvt board next                 # 当前项目最靠前的可开工 change 及�
 - 卡片 >500 张：`list --all-projects` 只列未完成的。
 
 ## 10. 验收（按 CLAUDE.md）
-- `docs/compat-checklist.md` 新增一节（下一个空闲字母），覆盖：CLI 各子命令与跨项目 id、项目识别（worktree 归并、非 git 目录）、会话自动关联、连不上 app 时直写、手改后重载、无法识别行保留、SessionStart/compact 注入（只注入当前项目）、线路图渲染与筛选、站点拖动、三种状态的详情面板、跳到 pane、新建 Agent 开始做、左栏进度、检查器看板行、标签页保存恢复。
+- `docs/compat-checklist.md` 新增一节（下一个空闲字母），覆盖：CLI 各子命令与跨项目 id、项目识别（worktree 归并、非 git 目录）、会话自动关联、连不上 app 时直写、多写者并发不丢更新、schema 迁移与「更新版本写入」只读、损坏库改名重建、export 输出、SessionStart/compact 注入（只注入当前项目）、线路图渲染与筛选、站点拖动、三种状态的详情面板、跳到 pane、新建 Agent 开始做、左栏进度、检查器看板行、标签页保存恢复。
 - 每行一个 `tests/gui/cases/<节>/<ID>.md`；需要真实 CLI 的注入行写 `真实 claude` / `真实 codex`。
 - fake agent 新剧本：拆分时 `gilvt board add --under … -`、之后 `start` / `done`；以及「接收初始 prompt 后 start」；纳入防脱节测试。
-- `CHANGELOG.md` `[Unreleased]` → Added；HACKING.md 新增「项目看板」一节（含状态文件表新增 `board.md` / `board.lock`）。
+- `CHANGELOG.md` `[Unreleased]` → Added；HACKING.md 新增「项目看板」一节（含状态文件表新增 `board.db` 及其 `-wal` / `-shm`）。
 
 ## 11. 留给实现者的决定
-- 解析器 / 序列化器的位置（建议新 crate `gilvt-board`，CLI 与 app 共用）。
+- 存储层的位置（建议新 crate `gilvt-board`，CLI 与 app 共用）。
 - 线路图的绘制细节、项目配色算法（遵循现有主题）。
 - 线很多时的纵向虚拟化。
