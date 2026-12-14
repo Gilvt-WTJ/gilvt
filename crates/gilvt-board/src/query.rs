@@ -1,0 +1,259 @@
+use crate::{Board, BoardError, CardId, Kind, ProjectId, SessionRef, Status};
+use serde::Serialize;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct LinkView {
+    pub session: SessionRef,
+    pub role: String,
+    pub at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct CardView {
+    pub id: CardId,
+    pub kind: Kind,
+    pub title: String,
+    /// `None` for a task whose state is summarised from its changes (see [`task_status`]).
+    pub status: Option<Status>,
+    pub notes: String,
+    pub sessions: Vec<LinkView>,
+    pub updated_at: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TaskView {
+    pub card: CardView,
+    pub changes: Vec<CardView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectView {
+    pub id: ProjectId,
+    pub name: String,
+    pub path: PathBuf,
+    pub color: Option<String>,
+    /// The directory no longer exists.
+    pub missing: bool,
+    pub tasks: Vec<TaskView>,
+    /// Changes not under any task (the 未分组 line).
+    pub loose: Vec<CardView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Snapshot {
+    pub projects: Vec<ProjectView>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ProjectRef {
+    pub id: ProjectId,
+    pub name: String,
+    pub path: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct EventView {
+    pub at: i64,
+    pub kind: String,
+    pub text: String,
+    pub session: Option<SessionRef>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CardDetail {
+    pub card: CardView,
+    pub project: ProjectRef,
+    /// The task a change belongs to.
+    pub task: Option<(CardId, String)>,
+    /// 1-based place among its siblings (a change among its task's changes, a task among the project's tasks)
+    /// and the sibling count.
+    pub position: (usize, usize),
+    pub events: Vec<EventView>,
+    pub conclusion: Option<String>,
+}
+
+/// A task's own status, else summarised from its changes: all dropped = dropped, all the rest done = done,
+/// anything started = doing, otherwise todo.
+pub fn task_status(t: &TaskView) -> Status {
+    if let Some(s) = t.card.status {
+        return s;
+    }
+    let live: Vec<_> = t.changes.iter().filter(|c| c.status != Some(Status::Dropped)).collect();
+    if live.is_empty() {
+        return if t.changes.is_empty() { Status::Todo } else { Status::Dropped };
+    }
+    if live.iter().all(|c| c.status == Some(Status::Done)) {
+        Status::Done
+    } else if live.iter().any(|c| matches!(c.status, Some(Status::Doing | Status::Done))) {
+        Status::Doing
+    } else {
+        Status::Todo
+    }
+}
+
+fn bad(what: &str, v: &str) -> BoardError {
+    BoardError::Sql(format!("无法识别的{what}：{v}"))
+}
+
+impl Board {
+    /// The whole board, read in one transaction so it is consistent.
+    pub fn snapshot(&self) -> Result<Snapshot, BoardError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let mut links: HashMap<CardId, Vec<LinkView>> = HashMap::new();
+        {
+            let mut stmt = tx.prepare("SELECT card_id, agent, session_id, role, at FROM card_sessions ORDER BY at, rowid")?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    LinkView {
+                        session: SessionRef { agent: r.get(1)?, session_id: r.get(2)? },
+                        role: r.get(3)?,
+                        at: r.get(4)?,
+                    },
+                ))
+            })?;
+            for row in rows {
+                let (card, link) = row?;
+                links.entry(card).or_default().push(link);
+            }
+        }
+        // (project, parent, view) in display order.
+        let mut cards: Vec<(ProjectId, Option<CardId>, CardView)> = Vec::new();
+        {
+            let mut stmt = tx.prepare(
+                "SELECT id, project_id, parent_id, kind, title, status, notes, updated_at FROM cards ORDER BY \"order\", id",
+            )?;
+            let rows = stmt.query_map([], |r| {
+                Ok((
+                    r.get::<_, i64>(0)?,
+                    r.get::<_, i64>(1)?,
+                    r.get::<_, Option<i64>>(2)?,
+                    r.get::<_, String>(3)?,
+                    r.get::<_, String>(4)?,
+                    r.get::<_, Option<String>>(5)?,
+                    r.get::<_, String>(6)?,
+                    r.get::<_, i64>(7)?,
+                ))
+            })?;
+            for row in rows {
+                let (id, project, parent, kind, title, status, notes, updated_at) = row?;
+                let kind = Kind::parse(&kind).ok_or_else(|| bad("类型", &kind))?;
+                let status = match status {
+                    Some(s) => Some(Status::parse(&s).ok_or_else(|| bad("状态", &s))?),
+                    None => None,
+                };
+                let sessions = links.remove(&id).unwrap_or_default();
+                cards.push((project, parent, CardView { id, kind, title, status, notes, sessions, updated_at }));
+            }
+        }
+        let mut projects = Vec::new();
+        let mut stmt = tx.prepare("SELECT id, path, name, color FROM projects ORDER BY \"order\", id")?;
+        let rows = stmt.query_map([], |r| {
+            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?))
+        })?;
+        for row in rows {
+            let (id, path, name, color) = row?;
+            let mut tasks: Vec<TaskView> = Vec::new();
+            let mut loose = Vec::new();
+            for (_, _, c) in cards.iter().filter(|(p, parent, c)| *p == id && parent.is_none() && c.kind == Kind::Task) {
+                tasks.push(TaskView { card: c.clone(), changes: Vec::new() });
+            }
+            for (_, parent, c) in cards.iter().filter(|(p, _, c)| *p == id && c.kind == Kind::Change) {
+                match parent.and_then(|pid| tasks.iter_mut().find(|t| t.card.id == pid)) {
+                    Some(t) => t.changes.push(c.clone()),
+                    None => loose.push(c.clone()),
+                }
+            }
+            let missing = !Path::new(&path).exists();
+            projects.push(ProjectView { id, name, path: PathBuf::from(path), color, missing, tasks, loose });
+        }
+        Ok(Snapshot { projects })
+    }
+
+    pub fn card_detail(&self, id: CardId) -> Result<CardDetail, BoardError> {
+        let snap = self.snapshot()?;
+        for p in &snap.projects {
+            let found = p.tasks.iter().enumerate().find_map(|(ti, t)| {
+                if t.card.id == id {
+                    return Some((t.card.clone(), None, (ti + 1, p.tasks.len())));
+                }
+                let ci = t.changes.iter().position(|c| c.id == id)?;
+                Some((t.changes[ci].clone(), Some((t.card.id, t.card.title.clone())), (ci + 1, t.changes.len())))
+            });
+            let found = found.or_else(|| {
+                let li = p.loose.iter().position(|c| c.id == id)?;
+                Some((p.loose[li].clone(), None, (li + 1, p.loose.len())))
+            });
+            let Some((card, task, position)) = found else { continue };
+            let events = self.events(id)?;
+            let conclusion = events
+                .iter()
+                .rev()
+                .find(|e| e.kind == "done" && !e.text.is_empty())
+                .map(|e| e.text.clone())
+                .or_else(|| (!card.notes.is_empty()).then(|| card.notes.clone()));
+            let project = ProjectRef { id: p.id, name: p.name.clone(), path: p.path.clone() };
+            return Ok(CardDetail { card, project, task, position, events, conclusion });
+        }
+        Err(BoardError::NotFound(id))
+    }
+
+    fn events(&self, id: CardId) -> Result<Vec<EventView>, BoardError> {
+        let mut stmt =
+            self.conn.prepare("SELECT at, kind, text, agent, session_id FROM events WHERE card_id = ?1 ORDER BY at, id")?;
+        let rows = stmt.query_map([id], |r| {
+            let agent: Option<String> = r.get(3)?;
+            let session_id: Option<String> = r.get(4)?;
+            Ok(EventView {
+                at: r.get(0)?,
+                kind: r.get(1)?,
+                text: r.get(2)?,
+                session: agent.zip(session_id).map(|(agent, session_id)| SessionRef { agent, session_id }),
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// Every card this session touched, by id.
+    pub fn cards_for_session(&self, s: &SessionRef) -> Result<Vec<CardId>, BoardError> {
+        let mut stmt = self
+            .conn
+            .prepare("SELECT DISTINCT card_id FROM card_sessions WHERE agent = ?1 AND session_id = ?2 ORDER BY card_id")?;
+        let rows = stmt.query_map([&s.agent, &s.session_id], |r| r.get(0))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    /// The first `todo` change in task order, then station order, skipping finished and dropped tasks; ungrouped
+    /// changes come last. `None` when the project is unknown or nothing is left to start.
+    pub fn next(&self, project_dir: &Path) -> Result<Option<CardId>, BoardError> {
+        let snap = self.snapshot()?;
+        let Some(p) = snap.projects.iter().find(|p| p.path == project_dir) else { return Ok(None) };
+        let todo = |c: &&CardView| c.status == Some(Status::Todo);
+        for t in &p.tasks {
+            if matches!(task_status(t), Status::Done | Status::Dropped) {
+                continue;
+            }
+            if let Some(c) = t.changes.iter().find(todo) {
+                return Ok(Some(c.id));
+            }
+        }
+        Ok(p.loose.iter().find(todo).map(|c| c.id))
+    }
+
+    /// (done changes, changes not dropped) across the project; `None` when the project is unknown or has none.
+    pub fn progress(&self, project_dir: &Path) -> Result<Option<(usize, usize)>, BoardError> {
+        let snap = self.snapshot()?;
+        let Some(p) = snap.projects.iter().find(|p| p.path == project_dir) else { return Ok(None) };
+        let all = p.tasks.iter().flat_map(|t| t.changes.iter()).chain(p.loose.iter());
+        let (mut done, mut total) = (0, 0);
+        for c in all.filter(|c| c.status != Some(Status::Dropped)) {
+            total += 1;
+            if c.status == Some(Status::Done) {
+                done += 1;
+            }
+        }
+        Ok((total > 0).then_some((done, total)))
+    }
+}

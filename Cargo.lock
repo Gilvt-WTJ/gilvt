@@ -2220,6 +2220,8 @@ dependencies = [
  "gilvt-agent",
  "libc",
  "rusqlite",
+ "serde",
+ "serde_json",
  "tempfile",
 ]
 

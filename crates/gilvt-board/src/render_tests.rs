@@ -1,0 +1,141 @@
+use crate::ops_tests::{add_change, add_task, new_board, proj};
+use crate::{export_markdown, list_json, list_text, show_text, summary, Op, SessionRef, Status};
+
+fn set(b: &mut crate::Board, id: i64, status: Status) {
+    b.apply(&Op::SetStatus { id, status, note: None }, None, 10).unwrap();
+}
+
+#[test]
+fn list_text_shape() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "项目看板");
+    let c1 = add_change(&mut b, Some(t), "gilvt board 数据层");
+    let c2 = add_change(&mut b, Some(t), "gilvt board 命令行");
+    add_change(&mut b, Some(t), "看板界面");
+    set(&mut b, c1, Status::Done);
+    set(&mut b, c2, Status::Doing);
+    add_change(&mut b, None, "零散事项");
+    let snap = b.snapshot().unwrap();
+    let text = list_text(&snap, Some(&proj()), false);
+    let want = format!(
+        "任务 #{t} 项目看板 1/3\n  进行中  #{c2} gilvt board 命令行\n  待做    #{} 看板界面\n未分组\n  待做    #{} 零散事项\n",
+        c2 + 1,
+        c2 + 2
+    );
+    assert_eq!(text, want);
+    let all = list_text(&snap, Some(&proj()), true);
+    assert!(all.contains(&format!("  完成    #{c1} gilvt board 数据层\n")));
+    assert_eq!(list_text(&snap, Some(std::path::Path::new("/nope")), false), "没有未完成的事项\n");
+}
+
+#[test]
+fn list_text_hides_finished_tasks_and_labels_projects() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "done task");
+    let c = add_change(&mut b, Some(t), "c");
+    set(&mut b, c, Status::Done);
+    let snap = b.snapshot().unwrap();
+    assert_eq!(list_text(&snap, None, false), "没有未完成的事项\n");
+    let all = list_text(&snap, None, true);
+    assert!(all.starts_with("项目 proj-a（目录不存在）\n任务 #1 done task 1/1 [完成]\n"), "{all}");
+}
+
+#[test]
+fn list_all_projects_over_500_lists_open_only() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "big");
+    let titles: Vec<String> = (0..500).map(|i| format!("c{i}")).collect();
+    b.apply(&Op::AddMany { project_dir: proj(), parent: Some(t), titles }, None, 1).unwrap();
+    set(&mut b, t + 1, Status::Done);
+    let snap = b.snapshot().unwrap();
+    assert!(list_text(&snap, Some(&proj()), true).contains("c0"));
+    let all_projects = list_text(&snap, None, true);
+    assert!(!all_projects.contains("  完成"));
+    assert!(all_projects.ends_with("（卡片超过 500 张，只列出未完成的）\n"));
+    let v = list_json(&snap, None, true);
+    assert_eq!(v["projects"][0]["tasks"][0]["changes"].as_array().unwrap().len(), 499);
+}
+
+#[test]
+fn summary_caps_at_max_lines_and_none_when_empty() {
+    let (_d, mut b) = new_board();
+    assert_eq!(summary(&b.snapshot().unwrap(), &proj(), 15), None);
+    let t = add_task(&mut b, "任务");
+    let titles: Vec<String> = (0..20).map(|i| format!("c{i}")).collect();
+    b.apply(&Op::AddMany { project_dir: proj(), parent: Some(t), titles }, None, 1).unwrap();
+    set(&mut b, t + 20, Status::Doing);
+    let s = summary(&b.snapshot().unwrap(), &proj(), 15).unwrap();
+    let lines: Vec<&str> = s.lines().collect();
+    assert_eq!(lines[0], "[gilvt 项目看板 · proj-a]");
+    assert_eq!(lines[1], format!("  进行中  #{} c19（#{t} 任务）", t + 20));
+    let hints = &lines[lines.len() - 3..];
+    assert_eq!(
+        hints,
+        [
+            "开始一个 change 前 `gilvt board start <id>`，",
+            "做完 `gilvt board done <id> --note \"结论\"`；",
+            "新拆出的 change 用 `gilvt board add --under <任务id>`。"
+        ]
+    );
+    let body = &lines[..lines.len() - 3];
+    assert_eq!(body.len(), 15);
+    // 20 open items; header + 13 shown + the overflow line = 15, 7 hidden.
+    assert_eq!(*body.last().unwrap(), "… 另有 7 项，运行 gilvt board list 查看");
+    // Everything done: nothing to remind about.
+    for i in 1..=20 {
+        set(&mut b, t + i, Status::Done);
+    }
+    assert_eq!(summary(&b.snapshot().unwrap(), &proj(), 15), None);
+}
+
+#[test]
+fn summary_without_overflow_has_no_ellipsis() {
+    let (_d, mut b) = new_board();
+    add_change(&mut b, None, "only one");
+    let s = summary(&b.snapshot().unwrap(), &proj(), 15).unwrap();
+    assert_eq!(s.lines().count(), 1 + 1 + 3);
+    assert!(!s.contains('…'));
+}
+
+#[test]
+fn export_markdown_matches_spec_format() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "项目看板");
+    b.apply(&Op::SetNotes { id: t, text: "第一行\n第二行".into() }, None, 1).unwrap();
+    let c1 = add_change(&mut b, Some(t), "数据层");
+    let c2 = add_change(&mut b, Some(t), "命令行");
+    let sess = SessionRef { agent: "claude".into(), session_id: "abc123".into() };
+    b.apply(&Op::SetNotes { id: c1, text: "用 SQLite".into() }, None, 1).unwrap();
+    b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None }, Some(&sess), 1_800_000_000).unwrap();
+    set(&mut b, c2, Status::Doing);
+    add_change(&mut b, None, "零散");
+    let snap = b.snapshot().unwrap();
+    let md = export_markdown(&snap, Some(&proj()));
+    let at = crate::timefmt::local_iso_minute(1_800_000_000);
+    let want = format!(
+        "# 项目 proj-a\n  path: {}\n\n## [~] #{t} 项目看板\n  > 第一行\n  > 第二行\n- [x] #{c1} 数据层\n  > 用 SQLite\n  @ claude abc123 done {at}\n- [~] #{c2} 命令行\n\n## 未分组\n- [ ] #{} 零散\n",
+        proj().display(),
+        c2 + 1
+    );
+    assert_eq!(md, want);
+    assert!(export_markdown(&snap, Some(std::path::Path::new("/nope"))).is_empty());
+    assert!(export_markdown(&snap, None).starts_with("# 项目 proj-a\n"));
+}
+
+#[test]
+fn show_text_has_context_notes_and_history() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "项目看板");
+    add_change(&mut b, Some(t), "第一站");
+    let c = add_change(&mut b, Some(t), "第二站");
+    let sess = SessionRef { agent: "claude".into(), session_id: "abc".into() };
+    b.apply(&Op::SetNotes { id: c, text: "要做的事".into() }, None, 1).unwrap();
+    b.apply(&Op::SetStatus { id: c, status: Status::Done, note: Some("搞定".into()) }, Some(&sess), 1_800_000_000).unwrap();
+    let text = show_text(&b.card_detail(c).unwrap());
+    let at = crate::timefmt::local_iso_minute(1_800_000_000);
+    assert!(text.starts_with(&format!("#{c} 第二站 [完成]\n项目 proj-a › 任务 #{t} 项目看板 · 第 2/2 站\n")), "{text}");
+    assert!(text.contains("备注:\n  要做的事\n"));
+    assert!(text.contains("结论: 搞定\n"));
+    assert!(text.contains(&format!("  {at} done claude abc 搞定\n")));
+    assert!(text.contains("会话:\n  claude abc done\n"));
+}

@@ -1,14 +1,25 @@
 //! The project board's storage: one global SQLite file, schema migration and project resolution.
 
 mod db;
+mod ops;
 mod project;
+mod query;
+mod render;
+mod timefmt;
 mod types;
 
 pub use db::{default_path, Access, Board, Opened};
+pub use ops::{Applied, Op};
 pub use project::resolve_project_dir;
+pub use query::{task_status, CardDetail, CardView, EventView, LinkView, ProjectRef, ProjectView, Snapshot, TaskView};
+pub use render::{export_markdown, list_json, list_text, show_text, summary};
 pub use types::{BoardError, CardId, Kind, ProjectId, SessionRef, Status};
 
 #[cfg(test)]
 mod db_tests;
 #[cfg(test)]
 mod project_tests;
+#[cfg(test)]
+mod ops_tests;
+#[cfg(test)]
+mod render_tests;

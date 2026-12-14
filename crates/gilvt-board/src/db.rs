@@ -20,7 +20,6 @@ pub enum Opened {
 }
 
 pub struct Board {
-    #[allow(dead_code)] // used by the operations added on top of this crate's foundation
     pub(crate) conn: Connection,
     access: Access,
 }
@@ -210,20 +209,5 @@ fn move_aside(path: &Path) -> Result<PathBuf, BoardError> {
 }
 
 fn local_stamp() -> String {
-    // SAFETY: `time` and `localtime_r` only write to the locals passed; tm is zero-initialised plain data.
-    let tm = unsafe {
-        let now = libc::time(std::ptr::null_mut());
-        let mut tm: libc::tm = std::mem::zeroed();
-        libc::localtime_r(&now, &mut tm);
-        tm
-    };
-    format!(
-        "{:04}{:02}{:02}-{:02}{:02}{:02}",
-        tm.tm_year + 1900,
-        tm.tm_mon + 1,
-        tm.tm_mday,
-        tm.tm_hour,
-        tm.tm_min,
-        tm.tm_sec
-    )
+    crate::timefmt::local_compact(crate::timefmt::now_unix())
 }

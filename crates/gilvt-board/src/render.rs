@@ -1,0 +1,263 @@
+//! Plain-text and JSON renderings of the board, for the CLI, the SessionStart hook and export.
+
+use crate::query::{task_status, CardDetail, CardView, ProjectView, Snapshot, TaskView};
+use crate::timefmt::local_iso_minute;
+use crate::Status;
+use serde_json::{json, Value};
+use std::path::Path;
+
+/// Past this many cards `list --all-projects --all` falls back to open items only.
+const MAX_FULL_LISTING: usize = 500;
+
+fn label(s: Status) -> &'static str {
+    match s {
+        Status::Doing => "进行中  ",
+        Status::Todo => "待做    ",
+        Status::Done => "完成    ",
+        Status::Dropped => "放弃    ",
+    }
+}
+
+fn tag(s: Status) -> &'static str {
+    match s {
+        Status::Doing => "进行中",
+        Status::Todo => "待做",
+        Status::Done => "完成",
+        Status::Dropped => "放弃",
+    }
+}
+
+fn is_open(c: &CardView) -> bool {
+    matches!(c.status, Some(Status::Todo | Status::Doing))
+}
+
+fn counts(t: &TaskView) -> (usize, usize) {
+    let live = t.changes.iter().filter(|c| c.status != Some(Status::Dropped));
+    (live.clone().filter(|c| c.status == Some(Status::Done)).count(), live.count())
+}
+
+struct Selected<'a> {
+    project: &'a ProjectView,
+    tasks: Vec<(&'a TaskView, Vec<&'a CardView>)>,
+    loose: Vec<&'a CardView>,
+    /// The listing was cut to open items because the board is large.
+    trimmed: bool,
+}
+
+/// What a listing shows: `project` (or all), finished things only with `all`.
+fn select<'a>(snap: &'a Snapshot, project: Option<&Path>, all: bool) -> Vec<Selected<'a>> {
+    let total: usize =
+        snap.projects.iter().map(|p| p.tasks.iter().map(|t| 1 + t.changes.len()).sum::<usize>() + p.loose.len()).sum();
+    let trimmed = all && project.is_none() && total > MAX_FULL_LISTING;
+    let all = all && !trimmed;
+    snap.projects
+        .iter()
+        .filter(|p| project.is_none_or(|d| p.path == d))
+        .filter_map(|p| {
+            let tasks: Vec<_> = p
+                .tasks
+                .iter()
+                .filter(|t| all || !matches!(task_status(t), Status::Done | Status::Dropped))
+                .map(|t| (t, t.changes.iter().filter(|c| all || is_open(c)).collect::<Vec<_>>()))
+                .collect();
+            let loose: Vec<_> = p.loose.iter().filter(|c| all || is_open(c)).collect();
+            (!tasks.is_empty() || !loose.is_empty()).then_some(Selected { project: p, tasks, loose, trimmed })
+        })
+        .collect()
+}
+
+pub fn list_text(snap: &Snapshot, project: Option<&Path>, all: bool) -> String {
+    let selected = select(snap, project, all);
+    if selected.is_empty() {
+        return "没有未完成的事项\n".into();
+    }
+    let mut out = String::new();
+    for s in &selected {
+        if project.is_none() {
+            out.push_str(&format!("项目 {}{}\n", s.project.name, if s.project.missing { "（目录不存在）" } else { "" }));
+        }
+        for (t, changes) in &s.tasks {
+            let (done, total) = counts(t);
+            let state = match task_status(t) {
+                Status::Done => " [完成]",
+                Status::Dropped => " [放弃]",
+                _ => "",
+            };
+            out.push_str(&format!("任务 #{} {} {done}/{total}{state}\n", t.card.id, t.card.title));
+            for c in changes {
+                out.push_str(&format!("  {}#{} {}\n", label(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+            }
+        }
+        if !s.loose.is_empty() {
+            out.push_str("未分组\n");
+            for c in &s.loose {
+                out.push_str(&format!("  {}#{} {}\n", label(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+            }
+        }
+    }
+    if selected.iter().any(|s| s.trimmed) {
+        out.push_str(&format!("（卡片超过 {MAX_FULL_LISTING} 张，只列出未完成的）\n"));
+    }
+    out
+}
+
+pub fn list_json(snap: &Snapshot, project: Option<&Path>, all: bool) -> Value {
+    let selected = select(snap, project, all);
+    let projects: Vec<Value> = selected
+        .iter()
+        .map(|s| {
+            let tasks: Vec<Value> = s
+                .tasks
+                .iter()
+                .map(|(t, changes)| {
+                    let (done, total) = counts(t);
+                    json!({
+                        "id": t.card.id,
+                        "title": t.card.title,
+                        "status": task_status(t),
+                        "notes": t.card.notes,
+                        "done": done,
+                        "total": total,
+                        "changes": changes,
+                    })
+                })
+                .collect();
+            json!({
+                "id": s.project.id,
+                "name": s.project.name,
+                "path": s.project.path,
+                "missing": s.project.missing,
+                "tasks": tasks,
+                "loose": s.loose,
+            })
+        })
+        .collect();
+    json!({ "projects": projects })
+}
+
+pub fn show_text(d: &CardDetail) -> String {
+    let c = &d.card;
+    let mut out = format!("#{} {}", c.id, c.title);
+    if let Some(s) = c.status {
+        out.push_str(&format!(" [{}]", tag(s)));
+    }
+    out.push('\n');
+    out.push_str(&format!("项目 {}", d.project.name));
+    if let Some((id, title)) = &d.task {
+        out.push_str(&format!(" › 任务 #{id} {title}"));
+    }
+    out.push_str(&format!(" · 第 {}/{} 站\n", d.position.0, d.position.1));
+    if !c.notes.is_empty() {
+        out.push_str("备注:\n");
+        for line in c.notes.lines() {
+            out.push_str(&format!("  {line}\n"));
+        }
+    }
+    if let Some(conclusion) = &d.conclusion {
+        out.push_str(&format!("结论: {conclusion}\n"));
+    }
+    if !d.events.is_empty() {
+        out.push_str("经过:\n");
+        for e in &d.events {
+            out.push_str(&format!("  {} {}", local_iso_minute(e.at), e.kind));
+            if let Some(s) = &e.session {
+                out.push_str(&format!(" {} {}", s.agent, s.session_id));
+            }
+            if !e.text.is_empty() {
+                out.push_str(&format!(" {}", e.text));
+            }
+            out.push('\n');
+        }
+    }
+    if !c.sessions.is_empty() {
+        out.push_str("会话:\n");
+        for l in &c.sessions {
+            out.push_str(&format!("  {} {} {}\n", l.session.agent, l.session.session_id, l.role));
+        }
+    }
+    out
+}
+
+const HINTS: [&str; 3] = [
+    "开始一个 change 前 `gilvt board start <id>`，",
+    "做完 `gilvt board done <id> --note \"结论\"`；",
+    "新拆出的 change 用 `gilvt board add --under <任务id>`。",
+];
+
+/// The SessionStart reminder: doing items first, then todo, `max_lines` lines in all (header and an overflow
+/// line included) followed by the usage hints. `None` when the project is off the board or has nothing open.
+pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<String> {
+    let p = snap.projects.iter().find(|p| p.path == project)?;
+    let mut items: Vec<(&CardView, Option<&TaskView>)> = Vec::new();
+    for t in p.tasks.iter().filter(|t| !matches!(task_status(t), Status::Done | Status::Dropped)) {
+        items.extend(t.changes.iter().filter(|c| is_open(c)).map(|c| (c, Some(t))));
+    }
+    items.extend(p.loose.iter().filter(|c| is_open(c)).map(|c| (c, None)));
+    if items.is_empty() {
+        return None;
+    }
+    items.sort_by_key(|(c, _)| c.status != Some(Status::Doing));
+    let mut lines = vec![format!("[gilvt 项目看板 · {}]", p.name)];
+    let room = max_lines.saturating_sub(1);
+    let shown = if items.len() <= room { items.len() } else { room.saturating_sub(1) };
+    for (c, t) in &items[..shown] {
+        let under = t.map(|t| format!("（#{} {}）", t.card.id, t.card.title)).unwrap_or_default();
+        lines.push(format!("  {}#{} {}{under}", label(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+    }
+    if shown < items.len() {
+        lines.push(format!("… 另有 {} 项，运行 gilvt board list 查看", items.len() - shown));
+    }
+    lines.extend(HINTS.iter().map(|h| h.to_string()));
+    Some(lines.join("\n"))
+}
+
+fn mark(s: Status) -> &'static str {
+    match s {
+        Status::Todo => "[ ]",
+        Status::Doing => "[~]",
+        Status::Done => "[x]",
+        Status::Dropped => "[-]",
+    }
+}
+
+fn export_card(out: &mut Vec<String>, c: &CardView) {
+    for line in c.notes.lines() {
+        out.push(format!("  > {line}"));
+    }
+    for l in &c.sessions {
+        out.push(format!("  @ {} {} {} {}", l.session.agent, l.session.session_id, l.role, local_iso_minute(l.at)));
+    }
+}
+
+/// Human-readable Markdown of the whole board or one project, for reading, backup or committing.
+pub fn export_markdown(snap: &Snapshot, project: Option<&Path>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for p in snap.projects.iter().filter(|p| project.is_none_or(|d| p.path == d)) {
+        if !out.is_empty() {
+            out.push(String::new());
+        }
+        out.push(format!("# 项目 {}", p.name));
+        out.push(format!("  path: {}", p.path.display()));
+        for t in &p.tasks {
+            out.push(String::new());
+            out.push(format!("## {} #{} {}", mark(task_status(t)), t.card.id, t.card.title));
+            export_card(&mut out, &t.card);
+            for c in &t.changes {
+                out.push(format!("- {} #{} {}", mark(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+                export_card(&mut out, c);
+            }
+        }
+        if !p.loose.is_empty() {
+            out.push(String::new());
+            out.push("## 未分组".into());
+            for c in &p.loose {
+                out.push(format!("- {} #{} {}", mark(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+                export_card(&mut out, c);
+            }
+        }
+    }
+    if out.is_empty() {
+        return String::new();
+    }
+    out.join("\n") + "\n"
+}
