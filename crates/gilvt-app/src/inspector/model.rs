@@ -297,6 +297,20 @@ pub fn card(s: &Session, view: Option<&TimelineView>, permission_mode: Option<&s
     }
 }
 
+/// 「看板 #5 title · 任务 #3 2/5」 under the status card (spec §7.3): clicking opens the board on `card`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct BoardRow {
+    pub project: gilvt_board::ProjectId,
+    pub card: gilvt_board::CardId,
+    pub text: String,
+}
+
+/// The board row of a session: its doing card (the most recently linked when several), None without one.
+pub fn board_row(snapshot: &gilvt_board::Snapshot, session: &gilvt_board::SessionRef) -> Option<BoardRow> {
+    let w = crate::board::progress::working_card(snapshot, session)?;
+    Some(BoardRow { project: w.project.id, card: w.card.id, text: crate::board::progress::row_text(&w) })
+}
+
 /// The hint a card shows (`Card.hint`): its pane's, while the session is live and in lite mode.
 pub fn card_hint(s: &Session, by_pane: &std::collections::HashMap<PaneId, crate::agents::hints::Hint>) -> Option<crate::agents::hints::Hint> {
     if !(s.lite && s.is_live()) {

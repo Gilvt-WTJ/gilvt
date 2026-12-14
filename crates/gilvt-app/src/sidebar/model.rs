@@ -151,6 +151,15 @@ pub struct Section {
     pub default_collapsed: bool,
     /// Also filled when collapsed (switching visits them).
     pub rows: Vec<Row>,
+    /// A project group whose project is on the board: its progress (spec §7.3), set by [`with_board_progress`].
+    pub board: Option<BoardProgress>,
+}
+
+/// 「看板 4/9」 on a project group's header: clicking opens the board on `project`.
+#[derive(Clone, Debug, PartialEq)]
+pub struct BoardProgress {
+    pub project: gilvt_board::ProjectId,
+    pub text: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -392,6 +401,22 @@ pub fn with_summaries(mut model: Model, f: impl Fn(&Row) -> Option<String>) -> M
     model
 }
 
+/// Shows each project group's board progress (spec §7.3). A group is matched through the first row whose
+/// directory resolves (`project_dir`, cached by the caller) to a board project with at least one live change.
+pub fn with_board_progress(mut model: Model, snapshot: &gilvt_board::Snapshot, project_dir: &dyn Fn(&str) -> std::path::PathBuf) -> Model {
+    if snapshot.projects.is_empty() {
+        return model;
+    }
+    for s in model.sections.iter_mut().filter(|s| s.kind == SectionKind::Group && s.id.starts_with("project:")) {
+        s.board = s.rows.iter().filter(|r| !r.cwd.is_empty()).find_map(|r| {
+            let p = crate::board::progress::project_at(snapshot, &project_dir(&r.cwd))?;
+            let (done, total) = crate::board::progress::project_progress(p)?;
+            Some(BoardProgress { project: p.id, text: crate::board::progress::progress_text(done, total) })
+        });
+    }
+    model
+}
+
 /// A terminal row's name: its pane title on one line, else 终端.
 pub fn terminal_name(title: &str) -> String {
     let one_line = title.split_whitespace().collect::<Vec<_>>().join(" ");
@@ -449,6 +474,7 @@ pub fn build(items: &[Item], terminals: &[TerminalItem], view: &SidebarState, no
             collapsed: false,
             default_collapsed: false,
             rows: waiting.iter().map(|i| row(i, true, now, clock)).collect(),
+            board: None,
         });
     }
 
@@ -510,7 +536,7 @@ pub fn build(items: &[Item], terminals: &[TerminalItem], view: &SidebarState, no
         };
         let mut rows: Vec<Row> = members.iter().map(|i| row(i, false, now, clock)).collect();
         rows.extend(terms.iter().map(|t| terminal_row(t)));
-        sections.push(Section { kind: SectionKind::Group, id, title, note, collapsed, default_collapsed: idle, rows });
+        sections.push(Section { kind: SectionKind::Group, id, title, note, collapsed, default_collapsed: idle, rows, board: None });
     }
 
     if view.grouping == Grouping::Status && !terminals.is_empty() {
@@ -533,6 +559,7 @@ pub fn build(items: &[Item], terminals: &[TerminalItem], view: &SidebarState, no
             collapsed,
             default_collapsed: true,
             rows: terminals.iter().map(terminal_row).collect(),
+            board: None,
         });
     }
 
@@ -551,6 +578,7 @@ pub fn build(items: &[Item], terminals: &[TerminalItem], view: &SidebarState, no
             collapsed: !view.ended_open,
             default_collapsed: true,
             rows: ended.iter().map(|i| row(i, false, now, clock)).collect(),
+            board: None,
         });
     }
     Model { live: live.len(), terminals: terminals.len(), sections }
@@ -613,6 +641,7 @@ pub fn with_pending(mut model: Model, pending: &[crate::agents::PendingResume]) 
             collapsed: false,
             default_collapsed: false,
             rows: pending_rows(pending),
+            board: None,
         },
     );
     model

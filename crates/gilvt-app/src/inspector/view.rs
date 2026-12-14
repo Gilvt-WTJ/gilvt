@@ -5,7 +5,7 @@
 use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 
-use gpui::{div, list, prelude::*, px, relative, AnyElement, AnyWindowHandle, App, Context, CursorStyle, FontWeight, MouseButton, Window};
+use gpui::{div, list, prelude::*, px, relative, AnyElement, AnyWindowHandle, App, Context, CursorStyle, FontWeight, MouseButton, WeakEntity, Window};
 use gilvt_agent::PlanState;
 
 use super::colors::Colors;
@@ -37,6 +37,8 @@ struct Head {
     card: Card,
     plan: Option<Plan>,
     failed: bool,
+    /// 「看板 #5 …」 under the status card (spec §7.3).
+    board: Option<model::BoardRow>,
 }
 
 impl Head {
@@ -54,10 +56,11 @@ impl Head {
         h.finish()
     }
 
-    fn render(&self, k: &Colors) -> AnyElement {
+    fn render(&self, k: &Colors, ws: &WeakEntity<Workspace>) -> AnyElement {
         div()
             .children(self.banner.as_ref().map(|b| render_banner(b, k)))
             .child(render_card(&self.card, k))
+            .children(self.board.as_ref().map(|b| render_board_row(b, k, ws.clone())))
             .children(self.plan.as_ref().map(|p| render_plan(p, k)))
             .when(self.failed, |d| {
                 d.child(
@@ -82,8 +85,9 @@ impl Head {
 fn layout_key(head: &Head) -> String {
     let c = &head.card;
     format!(
-        "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
+        "{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}{:?}",
         head.banner.is_some(),
+        head.board.as_ref().map(|b| b.text.clone()),
         c.tone,
         c.turn.is_some(),
         c.context.is_some(),
@@ -114,6 +118,10 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
         let mut card = model::card(s, view.as_deref(), agents.permission_mode(&s.key), clock);
         card.hint = cx.try_global::<crate::agents::AgentHints>().and_then(|h| model::card_hint(s, &h.by_pane));
         card
+    });
+    // The card the followed (local) session is doing on the board; the snapshot is already in memory.
+    let board_row = session.filter(|s| s.key.2 == gilvt_agent::host::Host::Local).zip(cx.try_global::<crate::board::BoardState>()).and_then(|(s, b)| {
+        model::board_row(&b.snapshot, &gilvt_board::SessionRef { agent: s.key.0.name().to_string(), session_id: s.key.1.clone() })
     });
     let banner = model::banner(agents.registry().sessions(), session, reachable(ws, window.window_handle(), cx), |s| agents.project(s, cx), clock.now);
     let mut tick = model::needs_tick(card.as_ref(), banner.as_ref());
@@ -164,7 +172,8 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 .into_any_element(),
             (Some(card), Some((key, cwd))) => {
                 let plan = view.as_ref().and_then(|v| model::plan(&v.plan));
-                let head = Head { banner, card, plan, failed: view.as_ref().is_some_and(|v| v.failed) };
+                let board = board_row;
+                let head = Head { banner, card, plan, failed: view.as_ref().is_some_and(|v| v.failed), board };
                 let turns = view.as_ref().map(|v| v.turns.clone()).unwrap_or_default();
                 let ui = &mut ws.inspector_mut().timeline;
                 let entries = ui.sync(&key, &turns, head.signature(), session_live);
@@ -173,7 +182,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 let ctx = timeline_view::Ctx { k, ws: cx.entity().downgrade(), now: clock.wall, cwd, mono };
                 list(ui.list.clone(), move |ix, _, _| {
                     let item = match entries.get(ix) {
-                        Some(Entry::Head) => head.render(&ctx.k),
+                        Some(Entry::Head) => head.render(&ctx.k, &ctx.ws),
                         Some(e) => timeline_view::entry(e, ix, &ctx),
                         None => div().into_any_element(),
                     };
@@ -262,6 +271,28 @@ fn render_tabs(k: &Colors, current: InspectorTab, cx: &mut Context<Workspace>) -
 }
 
 /// 「⏳ codex · web 在等审批」; a click is ⌘⇧J.
+/// 「看板 #5 …」: one line; clicking opens the board on the station.
+fn render_board_row(b: &model::BoardRow, k: &Colors, ws: WeakEntity<Workspace>) -> impl IntoElement {
+    let (project, card) = (b.project, b.card);
+    div()
+        .id("inspector-board-row")
+        .mt(px(6.))
+        .px(px(8.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .border_1()
+        .border_color(k.border)
+        .text_size(px(11.))
+        .text_color(k.meta)
+        .truncate()
+        .cursor(CursorStyle::PointingHand)
+        .hover(|d| d.text_color(k.text))
+        .child(b.text.clone())
+        .on_click(move |_, window, cx| {
+            let _ = ws.update(cx, |ws, cx| ws.open_board_at(Some(project), Some(card), window, cx));
+        })
+}
+
 fn render_banner(b: &Banner, k: &Colors) -> impl IntoElement {
     div()
         .id("inspector-banner")
@@ -455,20 +486,20 @@ mod tests {
 
     #[test]
     fn signature_ignores_elapsed_and_wait_strings() {
-        let a = Head { banner: Some(banner(1)), card: card(Tone::Running, Some("第 1 轮 · 1s"), Some("本轮 1 · 会话 2 tokens"), vec![]), plan: None, failed: false };
-        let b = Head { banner: Some(banner(90)), card: card(Tone::Running, Some("第 1 轮 · 1m30s"), Some("本轮 9 · 会话 20 tokens"), vec![]), plan: None, failed: false };
+        let a = Head { banner: Some(banner(1)), card: card(Tone::Running, Some("第 1 轮 · 1s"), Some("本轮 1 · 会话 2 tokens"), vec![]), plan: None, failed: false, board: None };
+        let b = Head { banner: Some(banner(90)), card: card(Tone::Running, Some("第 1 轮 · 1m30s"), Some("本轮 9 · 会话 20 tokens"), vec![]), plan: None, failed: false, board: None };
         assert_eq!(a.signature(), b.signature());
     }
 
     #[test]
     fn signature_changes_when_a_block_or_tag_appears() {
-        let base = Head { banner: None, card: card(Tone::Running, None, None, vec![]), plan: None, failed: false };
+        let base = Head { banner: None, card: card(Tone::Running, None, None, vec![]), plan: None, failed: false, board: None };
         let base_sig = base.signature();
 
-        let with_banner = Head { banner: Some(banner(0)), card: card(Tone::Running, None, None, vec![]), plan: None, failed: false };
+        let with_banner = Head { banner: Some(banner(0)), card: card(Tone::Running, None, None, vec![]), plan: None, failed: false, board: None };
         assert_ne!(with_banner.signature(), base_sig);
 
-        let with_tag = Head { card: card(Tone::Running, None, None, vec!["精简模式"]), banner: None, plan: None, failed: false };
+        let with_tag = Head { card: card(Tone::Running, None, None, vec!["精简模式"]), banner: None, plan: None, failed: false, board: None };
         assert_ne!(with_tag.signature(), base_sig);
 
         let with_plan = Head {
@@ -476,15 +507,16 @@ mod tests {
             card: card(Tone::Running, None, None, vec![]),
             plan: Some(Plan { title: "TODO · 0/1".into(), rows: vec![PlanRow { glyph: "☐", text: "a".into(), state: PlanState::Todo }] }),
             failed: false,
+            board: None,
         };
         assert_ne!(with_plan.signature(), base_sig);
 
-        let failed = Head { banner: None, card: card(Tone::Running, None, None, vec![]), plan: None, failed: true };
+        let failed = Head { banner: None, card: card(Tone::Running, None, None, vec![]), plan: None, failed: true, board: None };
         assert_ne!(failed.signature(), base_sig);
 
         let mut hinted = card(Tone::Running, None, None, vec![]);
         let cause = crate::agents::hints::Cause::Bypassed { parent: "ttadk".into() };
         hinted.hint = Some(crate::agents::hints::hint(&cause, gilvt_agent::AgentKind::Claude, None, &[]));
-        assert_ne!(Head { banner: None, card: hinted, plan: None, failed: false }.signature(), base_sig);
+        assert_ne!(Head { banner: None, card: hinted, plan: None, failed: false, board: None }.signature(), base_sig);
     }
 }

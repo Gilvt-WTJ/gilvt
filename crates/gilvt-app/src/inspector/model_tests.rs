@@ -250,3 +250,61 @@ fn hint_buttons_follow_the_cause() {
     assert_eq!(labels(hint(&Cause::Bypassed { parent: "ttadk".into() }, AgentKind::Claude, None, &["claude".to_string()])), ["Agent 设置…", "不再提示"], "no shims: nothing to copy");
     assert_eq!(labels(hint(&Cause::Unlisted { word: "cc".into(), kind: AgentKind::Codex }, AgentKind::Codex, None, &[])), ["加入", "Agent 设置…", "不再提示"]);
 }
+
+mod board_row_tests {
+    use gilvt_board::{CardView, Kind, LinkView, ProjectView, SessionRef, Snapshot, Status, TaskView};
+
+    use super::super::board_row;
+
+    fn me() -> SessionRef {
+        SessionRef { agent: "claude".into(), session_id: "s1".into() }
+    }
+
+    fn card(id: i64, kind: Kind, status: Option<Status>, linked_at: Option<i64>) -> CardView {
+        let sessions = linked_at.map(|at| vec![LinkView { session: me(), role: "started".into(), at }]).unwrap_or_default();
+        CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions, updated_at: 0 }
+    }
+
+    fn snapshot(changes: Vec<CardView>, loose: Vec<CardView>) -> Snapshot {
+        Snapshot {
+            projects: vec![ProjectView {
+                id: 1,
+                name: "p".into(),
+                path: "/p".into(),
+                color: None,
+                missing: false,
+                tasks: vec![TaskView { card: card(3, Kind::Task, None, None), changes }],
+                loose,
+            }],
+        }
+    }
+
+    #[test]
+    fn inspector_board_row_for_doing_card() {
+        let snap = snapshot(
+            vec![
+                card(4, Kind::Change, Some(Status::Done), None),
+                card(5, Kind::Change, Some(Status::Doing), Some(10)),
+                card(6, Kind::Change, Some(Status::Dropped), None),
+                card(7, Kind::Change, Some(Status::Todo), None),
+            ],
+            vec![],
+        );
+        let row = board_row(&snap, &me()).unwrap();
+        assert_eq!((row.project, row.card), (1, 5));
+        // Dropped is not counted: 1 done of 3.
+        assert_eq!(row.text, "看板 #5 c5 · 任务 #3 1/3");
+        // Several doing cards: the most recently linked one.
+        let snap = snapshot(vec![card(5, Kind::Change, Some(Status::Doing), Some(10))], vec![card(8, Kind::Change, Some(Status::Doing), Some(20))]);
+        let row = board_row(&snap, &me()).unwrap();
+        assert_eq!((row.card, row.text.as_str()), (8, "看板 #8 c8"), "a loose change has no task part");
+        // Another session has no row.
+        assert_eq!(board_row(&snap, &SessionRef { agent: "codex".into(), session_id: "s1".into() }), None);
+    }
+
+    #[test]
+    fn no_row_when_card_done() {
+        let snap = snapshot(vec![card(5, Kind::Change, Some(Status::Done), Some(10)), card(6, Kind::Change, Some(Status::Todo), Some(11))], vec![]);
+        assert_eq!(board_row(&snap, &me()), None);
+    }
+}

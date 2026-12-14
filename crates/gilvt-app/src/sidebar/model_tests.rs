@@ -508,3 +508,62 @@ fn waiting_on_subagents_status_line() {
     s.background_tasks = 2;
     assert_eq!(status_line(&s).1, "空闲 · 等你输入", "no more 后台任务 branch");
 }
+
+fn board_card(id: i64, kind: gilvt_board::Kind, status: Option<gilvt_board::Status>) -> gilvt_board::CardView {
+    gilvt_board::CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0 }
+}
+
+fn board_snapshot() -> gilvt_board::Snapshot {
+    use gilvt_board::{Kind, Status};
+    let changes = vec![
+        board_card(2, Kind::Change, Some(Status::Done)),
+        board_card(3, Kind::Change, Some(Status::Todo)),
+        board_card(4, Kind::Change, Some(Status::Dropped)),
+    ];
+    gilvt_board::Snapshot {
+        projects: vec![gilvt_board::ProjectView {
+            id: 7,
+            name: "gilvt".into(),
+            path: "/work/gilvt".into(),
+            color: None,
+            missing: false,
+            tasks: vec![gilvt_board::TaskView { card: board_card(1, Kind::Task, None), changes }],
+            loose: vec![board_card(5, Kind::Change, Some(Status::Done))],
+        }],
+    }
+}
+
+fn in_dir<'a>(s: &'a Session, project: &str, cwd: &str) -> Item<'a> {
+    Item { cwd: cwd.into(), ..item(s, project) }
+}
+
+/// The directory resolves to itself, except a worktree that maps to its main checkout.
+fn resolve(cwd: &str) -> std::path::PathBuf {
+    std::path::PathBuf::from(cwd.replace("/work/gilvt-wt", "/work/gilvt"))
+}
+
+#[test]
+fn project_group_shows_board_progress() {
+    let t0 = Instant::now();
+    let a = session(AgentKind::Claude, "a", Status::Idle, t0);
+    let b = session(AgentKind::Claude, "b", Status::Idle, t0);
+    let items = [in_dir(&a, "gilvt", "/work/gilvt-wt"), in_dir(&b, "other", "/work/other")];
+    let m = build(&items, &[], &SidebarState::default(), t0, &clock);
+    let m = with_board_progress(m, &board_snapshot(), &resolve);
+    let gilvt = m.sections.iter().find(|s| s.id == "project:gilvt").unwrap();
+    // Dropped changes are not counted; the loose done one is: 2 done of 3.
+    assert_eq!(gilvt.board, Some(BoardProgress { project: 7, text: "看板 2/3".into() }));
+}
+
+#[test]
+fn no_progress_when_project_not_on_board() {
+    let t0 = Instant::now();
+    let a = session(AgentKind::Claude, "a", Status::Idle, t0);
+    let items = [in_dir(&a, "other", "/work/other"), item(&a, "nodir")];
+    let m = build(&items, &[], &SidebarState::default(), t0, &clock);
+    let m = with_board_progress(m, &board_snapshot(), &resolve);
+    assert!(m.sections.iter().all(|s| s.board.is_none()));
+    // An empty board resolves nothing at all.
+    let empty = with_board_progress(build(&items, &[], &SidebarState::default(), t0, &clock), &gilvt_board::Snapshot { projects: vec![] }, &|_| panic!("no resolve"));
+    assert!(empty.sections.iter().all(|s| s.board.is_none()));
+}

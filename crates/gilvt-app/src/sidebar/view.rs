@@ -4,7 +4,7 @@
 use std::time::{Instant, SystemTime};
 
 use gpui::{
-    div, prelude::*, px, relative, AnyElement, AnyWindowHandle, App, ClickEvent, Context, Entity, FontWeight, Hsla, MouseButton,
+    div, prelude::*, px, relative, AnyElement, AnyWindowHandle, App, ClickEvent, Context, CursorStyle, Entity, FontWeight, Hsla, MouseButton,
     MouseDownEvent, SharedString, Window,
 };
 
@@ -244,6 +244,10 @@ pub fn collect<'a>(ws: &'a Workspace, me: AnyWindowHandle, cx: &'a App) -> Colle
 pub fn model_for(ws: &Workspace, me: AnyWindowHandle, cx: &App) -> model::Model {
     let c = collect(ws, me, cx);
     let m = model::with_pending(model::build(&c.items, &c.terminals, ws.sidebar(), Instant::now(), &clock), cx.global::<Agents>().pending());
+    let m = match cx.try_global::<crate::board::BoardState>() {
+        Some(b) => model::with_board_progress(m, &b.snapshot, &crate::board::progress::cached_project_dir),
+        None => m,
+    };
     let monitor = &cx.global::<AppSettings>().0.monitor;
     if !monitor.enabled || !monitor.sidebar_summary {
         return m;
@@ -549,6 +553,21 @@ fn section_header(i: usize, s: &Section, k: &Colors, cx: &mut Context<Workspace>
         .text_color(k.group)
         .child(format!("{} {}", if s.collapsed { "▸" } else { "▾" }, s.title))
         .when(!s.note.is_empty(), |d| d.child(div().text_color(k.place).child(format!("· {}", s.note))))
+        // 「看板 4/9」: opens the board on this project (its own click, not the header's fold).
+        .children(s.board.as_ref().map(|b| {
+            let project = b.project;
+            div()
+                .id(("sidebar-board-progress", i))
+                .ml_auto()
+                .text_color(k.place)
+                .cursor(CursorStyle::PointingHand)
+                .hover(|d| d.text_color(k.group))
+                .child(b.text.clone())
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    cx.stop_propagation();
+                    ws.open_board_at(Some(project), None, window, cx);
+                }))
+        }))
         .on_click(cx.listener(move |ws, _, _, cx| {
             let id = id.clone();
             ws.update_sidebar(

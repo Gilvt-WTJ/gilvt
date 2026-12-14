@@ -4,6 +4,7 @@
 pub mod detail_model;
 pub mod detail_view;
 pub mod line_model;
+pub mod progress;
 #[cfg(test)]
 mod line_model_tests;
 pub mod requests;

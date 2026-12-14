@@ -45,6 +45,38 @@ impl Workspace {
         self.focus_active(window, cx);
     }
 
+    /// Opens the board (wherever it is, else in a new tab here) filtered to `project` and, with `card`, with that
+    /// station selected: the sidebar's 「看板 4/9」 and the inspector's board row.
+    pub fn open_board_at(&mut self, project: Option<ProjectId>, card: Option<CardId>, window: &mut Window, cx: &mut Context<Self>) {
+        let pane = match self.board_pane() {
+            Some(pane) => pane,
+            None => {
+                let here = window.window_handle().window_id();
+                let elsewhere = super::workspaces(cx).into_iter().filter(|w| w.window_id() != here).find(|w| w.read(cx).is_ok_and(|ws| ws.board_pane().is_some()));
+                if let Some(w) = elsewhere {
+                    cx.defer(move |cx| {
+                        cx.activate(true);
+                        let _ = w.update(cx, |ws, window, cx| {
+                            window.activate_window();
+                            ws.open_board_at(project, card, window, cx);
+                        });
+                    });
+                    return;
+                }
+                self.active = self.insert_board_tab(project, window, cx);
+                self.tabs[self.active].focused
+            }
+        };
+        if let Some(ui) = self.board_ui_mut(pane) {
+            ui.filter = project;
+            ui.selected = card;
+            ui.menu = None;
+        }
+        window.activate_window();
+        self.focus_pane(pane, window, cx);
+        cx.notify();
+    }
+
     /// The board project of the focused pane's directory.
     fn focused_project(&self, cx: &App) -> Option<ProjectId> {
         let cwd = self.tabs.get(self.active).and_then(|t| self.panes.get(&t.focused)).and_then(|p| p.cwd(cx))?;
