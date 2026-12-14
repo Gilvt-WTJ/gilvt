@@ -13,8 +13,8 @@ use super::{claude, push_limited, Item, SubagentInfo, Timeline, ToolCall, ToolIt
 use crate::event::str_field;
 use crate::summary::truncate_chars;
 
-/// Tools whose calls start a subagent.
-const SPAWNERS: [&str; 2] = ["Agent", "Task"];
+/// Tools whose calls start a subagent (Claude `Agent` / `Task`, Codex `spawn_agent`).
+pub(super) const SPAWNERS: [&str; 3] = ["Agent", "Task", "spawn_agent"];
 
 /// What is known about one subagent.
 #[derive(Clone, Debug, Default)]

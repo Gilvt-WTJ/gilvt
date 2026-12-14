@@ -177,6 +177,7 @@ fn response_item(tl: &mut Timeline, p: &Value, ts: Option<SystemTime>) {
             }
             tl.transcript_result(&target, status, &body, ts);
         }
+        Some("agent_message") => agent_message(tl, p),
         Some("reasoning") => {
             let summary = p.get("summary").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
             let text: Vec<&str> = summary.iter().filter_map(|s| str_field(s, "text")).collect();
@@ -184,6 +185,26 @@ fn response_item(tl: &mut Timeline, p: &Value, ts: Option<SystemTime>) {
             tl.thinking(secs, &text.join("\n"), ts);
         }
         _ => {}
+    }
+}
+
+/// A message between agents (`author` / `recipient` are agent paths). A spawned agent's
+/// `Message Type: FINAL_ANSWER` carries its report after `Payload:`; progress messages (`MESSAGE`) are
+/// encrypted and say nothing readable.
+fn agent_message(tl: &mut Timeline, p: &Value) {
+    let Some(call) = str_field(p, "author").and_then(|a| tl.codex_subagents.get(a).cloned()) else { return };
+    let content = p.get("content").and_then(Value::as_array).map(Vec::as_slice).unwrap_or(&[]);
+    let text: String = content.iter().filter_map(|c| str_field(c, "text")).collect();
+    if !text.starts_with("Message Type: FINAL_ANSWER") {
+        return;
+    }
+    let report = text.split_once("Payload:\n").map_or("", |(_, r)| r).trim();
+    if report.is_empty() {
+        return;
+    }
+    if let Some(sub) = tl.tool_mut(&call).and_then(|t| t.subagent.as_mut()) {
+        sub.result = Some(super::text::first_sentence(report));
+        sub.full_result = Some(report.to_string());
     }
 }
 

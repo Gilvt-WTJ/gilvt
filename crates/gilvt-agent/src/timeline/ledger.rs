@@ -4,11 +4,10 @@
 use std::path::PathBuf;
 use std::time::SystemTime;
 
+use super::subagent::SPAWNERS;
 use super::{Item, ItemStatus, Timeline, ToolItem, TurnOutcome};
 use crate::summary::tool_label;
 
-/// Tools whose calls start a subagent.
-const SPAWNERS: [&str; 3] = ["Agent", "Task", "spawn_agent"];
 /// Tools whose calls change files (see [`Subagent::files`]).
 const EDITORS: [&str; 5] = ["Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch"];
 
@@ -59,18 +58,27 @@ pub struct SubagentLoad {
 impl Timeline {
     /// The subagents of the latest turn, plus background subagents of earlier turns that are still running.
     pub fn subagents(&self) -> Vec<Subagent> {
-        let Some((last, earlier)) = self.turns.split_last() else { return Vec::new() };
-        let older = earlier.iter().flat_map(|t| spawners(&t.items)).map(subagent).filter(|s| {
-            s.background && s.state == SubagentState::Running
-        });
+        let Some((last, earlier)) = self.turns.split_last() else {
+            return Vec::new();
+        };
+        let older = earlier
+            .iter()
+            .flat_map(|t| spawners(&t.items))
+            .map(subagent)
+            .filter(|s| s.background && s.state == SubagentState::Running);
         older.chain(spawners(&last.items).map(subagent)).collect()
     }
 
     pub fn subagent_load(&self) -> SubagentLoad {
         let subs = self.subagents();
-        let running = subs.iter().filter(|s| s.state == SubagentState::Running).count();
-        let background_running =
-            subs.iter().filter(|s| s.background && s.state == SubagentState::Running).count();
+        let running = subs
+            .iter()
+            .filter(|s| s.state == SubagentState::Running)
+            .count();
+        let background_running = subs
+            .iter()
+            .filter(|s| s.background && s.state == SubagentState::Running)
+            .count();
         let only_waiting = match self.turns.last() {
             Some(turn) if turn.outcome == TurnOutcome::Running => {
                 let mut open = turn.items.iter().filter_map(|item| match item {
@@ -87,7 +95,11 @@ impl Timeline {
             Some(_) => background_running > 0,
             None => false,
         };
-        SubagentLoad { running, background_running, only_waiting }
+        SubagentLoad {
+            running,
+            background_running,
+            only_waiting,
+        }
     }
 }
 
@@ -103,15 +115,28 @@ fn spawners(items: &[Item]) -> impl Iterator<Item = &ToolItem> {
 }
 
 fn input<'a>(t: &'a ToolItem, key: &str) -> Option<&'a str> {
-    t.detail.input.iter().find(|(k, v)| k == key && !v.is_empty()).map(|(_, v)| v.as_str())
+    t.detail
+        .input
+        .iter()
+        .find(|(k, v)| k == key && !v.is_empty())
+        .map(|(_, v)| v.as_str())
 }
 
 fn subagent(t: &ToolItem) -> Subagent {
     let info = t.subagent.clone().unwrap_or_default();
-    let agent_type = info.agent_type.clone().or_else(|| input(t, "subagent_type").map(str::to_string));
-    let name = input(t, "description").map(str::to_string).or_else(|| agent_type.clone());
+    let agent_type = info
+        .agent_type
+        .clone()
+        .or_else(|| input(t, "subagent_type").map(str::to_string));
+    let name = input(t, "description")
+        .map(str::to_string)
+        .or_else(|| agent_type.clone());
     let state = if info.background {
-        if info.done { SubagentState::Done } else { SubagentState::Running }
+        if info.done {
+            SubagentState::Done
+        } else {
+            SubagentState::Running
+        }
     } else {
         match t.status {
             ItemStatus::Running | ItemStatus::Pending => SubagentState::Running,
@@ -135,7 +160,11 @@ fn subagent(t: &ToolItem) -> Subagent {
         _ => t.ended,
     };
     let mut files: Vec<PathBuf> = Vec::new();
-    for path in calls.iter().filter(|c| EDITORS.contains(&c.tool.as_str())).flat_map(|c| edited(c)) {
+    for path in calls
+        .iter()
+        .filter(|c| EDITORS.contains(&c.tool.as_str()))
+        .flat_map(|c| edited(c))
+    {
         if !files.contains(&path) {
             files.push(path);
         }
@@ -149,7 +178,11 @@ fn subagent(t: &ToolItem) -> Subagent {
         state,
         started: t.started,
         ended,
-        current_step: calls.iter().rev().find(|c| c.status.is_open()).map(|c| tool_label(&c.tool, &c.summary)),
+        current_step: calls
+            .iter()
+            .rev()
+            .find(|c| c.status.is_open())
+            .map(|c| tool_label(&c.tool, &c.summary)),
         steps: calls.iter().filter(|c| !c.status.is_open()).count(),
         tokens: info.tokens,
         result: info.full_result,
@@ -159,14 +192,19 @@ fn subagent(t: &ToolItem) -> Subagent {
 
 /// The files an edit call names: its path argument, or the `*** … File:` headers of a patch.
 fn edited(t: &ToolItem) -> Vec<PathBuf> {
-    if let Some(path) = ["file_path", "notebook_path", "path"].iter().find_map(|k| input(t, k)) {
+    if let Some(path) = ["file_path", "notebook_path", "path"]
+        .iter()
+        .find_map(|k| input(t, k))
+    {
         return vec![PathBuf::from(path)];
     }
     let patch = input(t, "input").unwrap_or("");
     patch
         .lines()
         .filter_map(|l| {
-            ["*** Add File: ", "*** Update File: ", "*** Delete File: "].iter().find_map(|p| l.strip_prefix(p))
+            ["*** Add File: ", "*** Update File: ", "*** Delete File: "]
+                .iter()
+                .find_map(|p| l.strip_prefix(p))
         })
         .map(|p| PathBuf::from(p.trim()))
         .collect()
