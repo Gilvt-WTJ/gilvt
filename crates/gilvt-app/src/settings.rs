@@ -255,6 +255,23 @@ pub struct Settings {
     pub remote: RemoteSettings,
     /// `[colors]`: single colors over the theme.
     pub colors: ColorsSetting,
+    /// `[board]`: the project board.
+    pub board: BoardSettings,
+}
+
+/// `[board]` table. `gilvt hook` reads `inject_context` straight from the file
+/// (`gilvt_client::hook::board_context`), so keep the two in step.
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(default, deny_unknown_fields)]
+pub struct BoardSettings {
+    /// Put the project's open board cards into the Agent's context at session start (and on resume / compact).
+    pub inject_context: bool,
+}
+
+impl Default for BoardSettings {
+    fn default() -> Self {
+        Self { inject_context: true }
+    }
 }
 
 /// `[agent]` table. The shell integration wraps these command names so the agents report to gilvt,
@@ -424,6 +441,7 @@ impl Default for Settings {
             update: UpdateSettings::default(),
             remote: RemoteSettings::default(),
             colors: ColorsSetting::default(),
+            board: BoardSettings::default(),
         }
     }
 }
@@ -755,6 +773,15 @@ mod tests {
     fn unknown_monitor_key_is_a_parse_error() {
         let (_, err) = load_str("[monitor]\nenabeld = true\n");
         assert!(err.is_some());
+    }
+
+    #[test]
+    fn board_inject_context_defaults_on_and_parses() {
+        let path = std::path::Path::new("/x/config.toml");
+        assert!(Settings::default().board.inject_context);
+        assert!(Settings::parse("", path).unwrap().0.board.inject_context);
+        assert!(!Settings::parse("[board]\ninject_context = false\n", path).unwrap().0.board.inject_context);
+        assert!(Settings::parse("[board]\nbogus = 1\n", path).is_err());
     }
 
     #[test]

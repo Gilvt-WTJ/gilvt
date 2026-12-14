@@ -1,13 +1,16 @@
 //! `gilvt hook …`: the agent side of M3a. Shared by the Mac CLI and the ssh host's `gilvt`; platform values come
 //! in through [`HookConfig`].
 //!
-//! - `gilvt hook claude|codex <Event>`: forwards a hook payload (stdin) to the app. Always silent,
-//!   always exits 0, never waits for the app: the agent blocks on this process and its stdout
-//!   would become model context.
+//! - `gilvt hook claude|codex <Event>`: forwards a hook payload (stdin) to the app. Always exits 0 and
+//!   never waits for the app: the agent blocks on this process and its stdout would become model context,
+//!   so it is silent, except that on the Mac `SessionStart` then prints the project board's reminder
+//!   (`board_context`, feature `board`).
 //! - `gilvt hook claude-args|codex-args -- <args…>`: the argv the shell wrappers run the agent with,
 //!   NUL-separated (each argument followed by `\0`).
 //! - `gilvt hook codex-trust`: background job that learns codex's trust hashes for gilvt's hooks.
 
+#[cfg(feature = "board")]
+pub mod board_context;
 pub mod claude;
 pub mod codex;
 pub mod codex_flags;
@@ -53,7 +56,13 @@ pub fn run(args: &[String], cfg: &HookConfig) -> ExitCode {
         }
         Some(agent @ ("claude" | "codex")) => {
             if let Some(event) = args.get(1).filter(|e| valid_event(e)) {
-                forward(agent, event, cfg);
+                let payload = forward(agent, event, cfg);
+                #[cfg(feature = "board")]
+                if event == "SessionStart" {
+                    print_board_context(agent, payload.as_ref(), cfg);
+                }
+                #[cfg(not(feature = "board"))]
+                let _ = payload;
             }
             ExitCode::SUCCESS
         }
@@ -89,16 +98,30 @@ pub fn hook_request(agent: &str, event: &str, payload: serde_json::Value, pane: 
     Request::Hook { pane, agent: agent.into(), event: event.into(), payload, link, tmux }
 }
 
-/// Reads the payload and sends it; every failure is silent.
-fn forward(agent: &str, event: &str, cfg: &HookConfig) {
+/// After the forward: the project board's reminder, the one thing a hook prints (a failed write is ignored).
+#[cfg(feature = "board")]
+fn print_board_context(agent: &str, payload: Option<&serde_json::Value>, cfg: &HookConfig) {
+    let Some(payload) = payload else { return };
+    if cfg.remote || !board_context::inject_enabled() {
+        return;
+    }
+    let path = cfg.state_dir.as_ref().map(|d| d.join("board.db")).unwrap_or_else(gilvt_board::default_path);
+    if let Some(line) = board_context::context_output(agent, payload, cfg, &path, true) {
+        let mut out = std::io::stdout().lock();
+        let _ = writeln!(out, "{line}").and_then(|()| out.flush());
+    }
+}
+
+/// Reads the payload and sends it; every failure is silent. Returns the payload read, if any.
+fn forward(agent: &str, event: &str, cfg: &HookConfig) -> Option<serde_json::Value> {
     let stdin = std::io::stdin();
     if stdin.is_terminal() {
-        return;
+        return None;
     }
     let mut buf = Vec::new();
     let mut input = stdin.lock();
     if input.by_ref().take(MAX_PAYLOAD_BYTES as u64 + 1).read_to_end(&mut buf).is_err() {
-        return;
+        return None;
     }
     let payload = if buf.len() > MAX_PAYLOAD_BYTES {
         let _ = std::io::copy(&mut input.take(MAX_DRAIN_BYTES), &mut std::io::sink());
@@ -106,7 +129,9 @@ fn forward(agent: &str, event: &str, cfg: &HookConfig) {
     } else {
         serde_json::from_slice::<serde_json::Value>(&buf).ok().filter(|v| v.is_object())
     };
-    let Some(payload) = payload else { return };
+    let payload = payload?;
+    // Only SessionStart is read again (for the board reminder).
+    let kept = (event == "SessionStart").then(|| payload.clone());
     if cfg.lease {
         if let (Some(kind), Some(state), Some(meta)) = (AgentKind::from_name(agent), cfg.state_dir.as_deref(), hook_meta(&payload)) {
             let _ = LeaseStore::open(state).update_hook(kind, meta.session_id, meta.transcript_path, meta.cwd, event);
@@ -126,6 +151,7 @@ fn forward(agent: &str, event: &str, cfg: &HookConfig) {
         }
         None => {}
     }
+    kept
 }
 
 /// Identity fields kept from an oversized payload (e.g. `PostToolUse` of a huge file read).

@@ -1,0 +1,7 @@
+{
+ "_note": "Extracted 2026-12-14 from the schema 'session-start.command.output' embedded in codex-cli 0.177.4 (strings of the vendored binary; no session was started). SessionStartHookSpecificOutputWire: additionalProperties=false, properties {additionalContext: string (default null), hookEventName: const 'SessionStart'}, required [hookEventName]. So a SessionStart hook may print exactly this and Codex accepts it.",
+ "hookSpecificOutput": {
+  "hookEventName": "SessionStart",
+  "additionalContext": "[gilvt board] ..."
+ }
+}

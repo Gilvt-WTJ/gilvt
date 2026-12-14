@@ -179,6 +179,7 @@ pub fn merge_file_change(previous: Option<&Settings>, new: Settings, memory: &Se
         update,
         remote,
         colors,
+        board,
     )
 }
 

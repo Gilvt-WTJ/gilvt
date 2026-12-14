@@ -4,8 +4,14 @@ edition.workspace = true
 version.workspace = true
 license.workspace = true
 
+[features]
+# The project board's SessionStart reminder (pulls in sqlite). Off by default: `gilvt-remote` is cross-compiled
+# for Linux and must stay free of it; only the Mac's `gilvt` turns it on.
+board = ["dep:gilvt-board"]
+
 [dependencies]
 gilvt-agent.workspace = true
+gilvt-board = { workspace = true, optional = true }
 gilvt-i18n.workspace = true
 gilvt-ipc.workspace = true
 serde.workspace = true
@@ -13,4 +19,5 @@ serde_json.workspace = true
 toml.workspace = true
 
 [dev-dependencies]
+rusqlite.workspace = true
 tempfile.workspace = true

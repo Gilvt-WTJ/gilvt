@@ -2252,8 +2252,10 @@ name = "gilvt-client"
 version = "0.7.0"
 dependencies = [
  "gilvt-agent",
+ "gilvt-board",
  "gilvt-i18n",
  "gilvt-ipc",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
