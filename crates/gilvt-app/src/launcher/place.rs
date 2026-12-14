@@ -22,6 +22,8 @@ pub enum Location {
     Right,
     /// A split below the focused pane.
     Below,
+    /// Always a new tab (the project board's 「新建 Agent 开始做」).
+    NewTab,
 }
 
 impl Location {
@@ -61,7 +63,7 @@ impl Placement {
 /// latest foreground poll saw the shell and that has no live session (`Unknown` counts as busy).
 pub fn place(location: Location, focused: Option<PaneId>, idle_shell: impl Fn(PaneId) -> bool) -> Placement {
     match (location, focused) {
-        (_, None) => Placement::NewTab,
+        (_, None) | (Location::NewTab, _) => Placement::NewTab,
         (Location::Smart, Some(p)) if idle_shell(p) => Placement::InPlace(p),
         (Location::Smart, Some(_)) => Placement::NewTab,
         (Location::Right, Some(_)) => Placement::Split(Axis::Row),
@@ -144,6 +146,7 @@ mod tests {
     fn right_and_below_always_split_even_an_idle_shell() {
         assert_eq!(place(Location::Right, Some(3), |_| true), Placement::Split(Axis::Row));
         assert_eq!(place(Location::Below, Some(3), |_| false), Placement::Split(Axis::Column));
+        assert_eq!(place(Location::NewTab, Some(3), |_| true), Placement::NewTab, "even over an idle shell");
         assert_eq!(place(Location::Right, None, |_| true), Placement::NewTab, "nothing to split");
     }
 

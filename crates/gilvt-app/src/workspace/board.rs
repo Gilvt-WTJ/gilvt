@@ -7,6 +7,7 @@ use gpui::{App, AppContext as _, Context, Focusable as _, Pixels, Point, Window}
 
 use super::{PaneView, Tab, Workspace};
 use crate::agents::Agents;
+use crate::board::detail_model::{self, Detail, FileDelta, LiveSession};
 use crate::board::line_model::AgentDot;
 use crate::board::{BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
 use crate::pane_tree::{next_pane_id, PaneId, PaneTree};
@@ -172,8 +173,16 @@ impl Workspace {
             Editing::AddStation { .. } => crate::i18n::text("新站点名，⏎ 添加", "New station, ⏎ to add"),
             Editing::AddTask { .. } => crate::i18n::text("新任务名，⏎ 添加", "New task, ⏎ to add"),
             Editing::RenameCard(_) | Editing::RenameProject(_) => crate::i18n::text("新名称，⏎ 保存", "New name, ⏎ to save"),
+            Editing::Notes(_) => crate::i18n::text("要做什么 / 定了什么", "What to do / what was decided"),
         };
-        let field = cx.new(|cx| RenameField::with_placeholder(&current, placeholder, window, cx));
+        let notes = matches!(editing, Editing::Notes(_));
+        let field = cx.new(|cx| {
+            let mut f = RenameField::with_placeholder(&current, placeholder, window, cx);
+            if notes {
+                f.deselect();
+            }
+            f
+        });
         // Events of a field that was already replaced (its blur arrives after the new one opened) are ignored.
         let sub = cx.subscribe_in(&field, window, move |ws, f, ev: &RenameEvent, window, cx| {
             if !ws.board_mut(pane).is_some_and(|b| b.field.as_ref().is_some_and(|(_, cur, _)| cur == f)) {
@@ -185,6 +194,11 @@ impl Workspace {
                     ws.board_commit_edit(pane, &text, window, cx);
                 }
                 RenameEvent::Cancel => ws.board_end_edit(pane, true, window, cx),
+                // Notes are saved when the field loses the keyboard (spec §7.2), names are not.
+                RenameEvent::Blurred if notes => {
+                    let text = f.read(cx).text().to_string();
+                    ws.board_commit_notes_on_blur(pane, &text, window, cx);
+                }
                 RenameEvent::Blurred => ws.board_end_edit(pane, false, window, cx),
             }
         });
@@ -202,6 +216,16 @@ impl Workspace {
         self.board_end_edit(pane, true, window, cx);
         if let Some(op) = op {
             self.board_apply(pane, op, cx);
+        }
+    }
+
+    /// A blurred notes field: saved (when changed) without taking the keyboard back.
+    fn board_commit_notes_on_blur(&mut self, pane: PaneId, text: &str, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Editing::Notes(id)) = self.board_mut(pane).and_then(|b| b.field.as_ref().map(|f| f.0.clone())) else { return };
+        self.board_end_edit(pane, false, window, cx);
+        let unchanged = crate::board::card_detail(id, cx).is_some_and(|d| d.card.notes == text.trim());
+        if !unchanged {
+            self.board_apply(pane, Op::SetNotes { id, text: text.trim().to_string() }, cx);
         }
     }
 
@@ -264,4 +288,140 @@ pub fn board_live_dot(r: &SessionRef, cx: &App) -> Option<AgentDot> {
     let agents = cx.try_global::<Agents>()?;
     let s = agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())?;
     Some(AgentDot::from_mark(super::marks::session_mark(s)))
+}
+
+/// The registry's session for a board link while it runs in a pane.
+fn live_session<'a>(agents: &'a Agents, r: &SessionRef) -> Option<&'a gilvt_agent::Session> {
+    agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())
+}
+
+/// The files a session changed, from its 「产物」: the session net once computed, else every task card's
+/// files (line counts summed per file).
+fn session_files(agents: &Agents, r: &SessionRef) -> Vec<FileDelta> {
+    let Some(s) = agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id) else { return Vec::new() };
+    let a = super::build_artifacts_for(agents, s);
+    let delta = |f: &crate::inspector::artifacts_model::FileRow| FileDelta { path: f.path.clone(), added: f.added, removed: f.removed };
+    if let Some(net) = a.net.as_ref().filter(|n| !n.computing && !n.files.is_empty()) {
+        return net.files.iter().map(delta).collect();
+    }
+    let mut out: Vec<FileDelta> = Vec::new();
+    for f in a.cards.iter().rev().flat_map(|c| c.files.iter()) {
+        match out.iter_mut().find(|x| x.path == f.path) {
+            Some(x) => {
+                x.added += f.added;
+                x.removed += f.removed;
+            }
+            None => out.push(delta(f)),
+        }
+    }
+    out
+}
+
+impl Workspace {
+    /// 「标签 · 位置」 of `pane`, in this window or another one (`here`: this window, which is being drawn).
+    fn board_pane_location(&self, pane: PaneId, here: gpui::WindowId, cx: &App) -> String {
+        let text = |l: super::nav::PaneLocation| crate::sidebar::model::location_text(&l.tab_title, l.position, None);
+        if let Some(l) = self.pane_location(pane, cx) {
+            return text(l);
+        }
+        super::workspaces(cx)
+            .into_iter()
+            .filter(|w| w.window_id() != here)
+            .find_map(|w| w.read(cx).ok().and_then(|ws| ws.pane_location(pane, cx)))
+            .map(text)
+            .unwrap_or_default()
+    }
+
+    /// The detail panel of the board pane's selected station (None: nothing selected, or it is gone).
+    pub(crate) fn board_detail(&self, b: &BoardPane, window: &Window, cx: &App) -> Option<(Detail, bool)> {
+        let d = b.selected_detail(cx)?;
+        let agents = cx.try_global::<Agents>();
+        let here = window.window_handle().window_id();
+        let clock = crate::inspector::model::Clock::now();
+        let live = |r: &SessionRef| -> Option<LiveSession> {
+            let agents = agents?;
+            let s = live_session(agents, r)?;
+            let pane = s.pane?;
+            let view = agents.timeline(&s.key);
+            let (_, mut status_line) = crate::sidebar::model::status_line(s);
+            if let Some(turn) = crate::inspector::model::card(s, view.as_deref(), None, clock).turn {
+                status_line = format!("{status_line} · {turn}");
+            }
+            let todo = view.as_ref().and_then(|v| crate::inspector::model::plan(&v.plan)).map(|p| {
+                match p.rows.iter().find(|r| r.state == gilvt_agent::PlanState::Active) {
+                    Some(r) => format!("{} · {}", p.title, r.text),
+                    None => p.title,
+                }
+            });
+            Some(LiveSession {
+                session: r.clone(),
+                name: if s.name.is_empty() { crate::i18n::text("新会话", "New session").into() } else { s.name.clone() },
+                pane,
+                location: self.board_pane_location(pane, here, cx),
+                status_line,
+                waiting: s.needs_you(),
+                mark: super::marks::session_mark(s),
+                last_event: view.as_ref().and_then(|v| crate::inspector::timeline_model::last_event_line(&v.turns)),
+                todo,
+            })
+        };
+        let files = |r: &SessionRef| agents.map(|a| session_files(a, r)).unwrap_or_default();
+        Some((detail_model::build(&d, &live, &files), d.missing))
+    }
+
+    /// 「跳到 pane」: the pane's window and tab come to the front.
+    pub(crate) fn board_jump(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        cx.defer(move |cx| super::focus_pane_anywhere(pane, cx));
+    }
+
+    /// 「过程检查器」: the pane, with the inspector on 「过程」.
+    pub(crate) fn board_inspect(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        cx.defer(move |cx| super::inspect_pane_anywhere(pane, cx));
+    }
+
+    /// 「打开会话回看」 / a session name in 「经过」: the M3d review of that session, or 「会话记录已不存在」.
+    pub(crate) fn board_review(&mut self, board: PaneId, r: &SessionRef, window: &mut Window, cx: &mut Context<Self>) {
+        let key = gilvt_agent::AgentKind::from_name(&r.agent).map(|a| gilvt_agent::local_key(a, r.session_id.clone()));
+        let known = key.as_ref().is_some_and(|key| {
+            cx.global::<crate::launcher::History>().snapshot().entries.iter().any(|e| e.agent == key.0 && e.session_id == key.1)
+                || cx.try_global::<Agents>().is_some_and(|a| a.registry().sessions().any(|s| &s.key == key))
+        });
+        let Some(key) = key.filter(|_| known) else {
+            if let Some(ui) = self.board_ui_mut(board) {
+                ui.error = Some(crate::i18n::text("会话记录已不存在", "The session's record no longer exists").into());
+            }
+            cx.notify();
+            return;
+        };
+        if self.sessions.is_none() {
+            self.toggle_sessions(window, cx);
+        }
+        if let Some((view, _)) = &self.sessions {
+            view.update(cx, |v, cx| v.open_review_for(key, window, cx));
+        }
+        cx.notify();
+    }
+
+    /// 「新建 Agent 开始做」: a new tab in the project's directory running the remembered Agent (model,
+    /// permission) with the start prompt as its argument. Nothing is typed into a running agent.
+    pub(crate) fn board_start_agent(&mut self, board: PaneId, id: CardId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(d) = crate::board::card_detail(id, cx) else { return };
+        if d.missing || !d.project.path.is_dir() {
+            if let Some(ui) = self.board_ui_mut(board) {
+                ui.error = Some(crate::i18n::text("项目目录不存在", "The project directory does not exist").into());
+            }
+            cx.notify();
+            return;
+        }
+        let prefs = crate::launcher::new_agent_view::remembered(cx);
+        let choice = match prefs.agent {
+            gilvt_agent::AgentKind::Claude => &prefs.claude,
+            gilvt_agent::AgentKind::Codex => &prefs.codex,
+        };
+        let prompt = detail_model::start_prompt(id, &d.card.title, d.task.as_ref().map(|(t, title)| (*t, title.as_str())));
+        let spec = gilvt_agent::NewAgent { agent: prefs.agent, dir: d.project.path.clone(), model: choice.model.clone(), permission: choice.permission, prompt: Some(prompt) };
+        let launch = cx.global::<crate::theme::AppSettings>().0.agent.launch(prefs.agent).to_string();
+        let command = gilvt_agent::new_agent_command(&launch, &spec);
+        self.run_command(crate::launcher::Location::NewTab, d.project.path, command, window, cx);
+    }
 }

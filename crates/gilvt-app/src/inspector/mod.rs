@@ -17,7 +17,7 @@ pub mod subagents_model;
 mod subagents_view;
 mod timeline_list;
 pub mod timeline_model;
-mod timeline_view;
+pub(crate) mod timeline_view;
 mod view;
 
 use std::collections::HashSet;

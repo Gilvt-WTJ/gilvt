@@ -22,7 +22,7 @@ use crate::workspace::Workspace;
 /// Monospace text (error lines, details). Explicit fallbacks, the terminal's (`fallback_fonts`): without them
 /// gpui 0.2.2 shapes Chinese with a system fallback but draws the glyph ids from Menlo (「复制」 came out
 /// as 「突推」).
-pub(super) fn mono_font(fallbacks: &[String]) -> Font {
+pub(crate) fn mono_font(fallbacks: &[String]) -> Font {
     Font {
         family: "Menlo".into(),
         features: FontFeatures::default(),

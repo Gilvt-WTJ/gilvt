@@ -28,7 +28,7 @@ pub enum NewAgentEvent {
 impl Global for Prefs {}
 
 /// The remembered choices (loaded from the state dir the first time).
-fn remembered(cx: &mut App) -> Prefs {
+pub(crate) fn remembered(cx: &mut App) -> Prefs {
     if let Some(prefs) = cx.try_global::<Prefs>() {
         return prefs.clone();
     }

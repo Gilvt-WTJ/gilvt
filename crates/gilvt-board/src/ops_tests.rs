@@ -267,3 +267,18 @@ fn note_text_is_trimmed_and_empty_is_rejected() {
     assert_eq!(d.events.last().unwrap().text, "");
     assert_eq!(d.conclusion, None);
 }
+
+#[test]
+fn card_detail_lists_the_line_siblings() {
+    let (_d, mut b) = new_board();
+    let task = add_task(&mut b, "t");
+    let a = add_change(&mut b, Some(task), "a");
+    let c = add_change(&mut b, Some(task), "c");
+    b.apply(&Op::SetStatus { id: a, status: Status::Done, note: None }, None, 200).unwrap();
+    let d = b.card_detail(c).unwrap();
+    assert_eq!(d.position, (2, 2));
+    assert_eq!(d.siblings, vec![(a, Status::Done), (c, Status::Todo)]);
+    assert!(d.missing, "the test project directory does not exist");
+    let t = b.card_detail(task).unwrap();
+    assert_eq!(t.siblings, vec![(task, Status::Doing)], "a task's status is summarised");
+}

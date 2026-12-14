@@ -449,6 +449,25 @@ impl Expanded {
     }
 }
 
+/// The newest tool row of the newest turn that has one, as its 「过程」 line (icon, summary, status): the
+/// board's 「最近一条」.
+pub fn last_event_line<T: std::borrow::Borrow<Turn>>(turns: &[T]) -> Option<String> {
+    let t = turns.iter().rev().find_map(|t| {
+        t.borrow().items.iter().rev().find_map(|i| match i {
+            Item::Tool(t) => Some(t.clone()),
+            _ => None,
+        })
+    })?;
+    let row = tool_row(&t, &Expanded::default());
+    let s = summary(&row);
+    let mut line = format!("{} {}", icon(&t).0, s.text);
+    if let Some(status) = s.status {
+        line.push(' ');
+        line.push_str(&status);
+    }
+    Some(line)
+}
+
 fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
     let sub = is_subagent(t).then(|| {
         let mut s = Subagent::of(t);

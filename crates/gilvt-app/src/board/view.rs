@@ -2,7 +2,7 @@
 //! one horizontal line per task with its stations — filled = done, a larger glowing ring = doing (pulsing unless
 //! Reduce motion is on), hollow and faded = todo.
 //!
-//! Layout: a row of [the map | the detail panel (Task 7)]; the map is a column of chips, bars and sections.
+//! Layout: a row of [the map | the detail panel (`detail_view`)]; the map is a column of chips, bars and sections.
 
 use std::time::Duration;
 
@@ -75,7 +75,7 @@ pub fn model(b: &BoardPane, cx: &gpui::App) -> LineModel {
     line_model::build(&state.snapshot, b.ui.filter, b.ui.show_dropped, &live, &accents(&theme.ui))
 }
 
-pub fn render(pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
+pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
     let theme = crate::theme::current(cx);
     let k = Colors::new(&theme.ui);
     let model = model(b, cx);
@@ -146,7 +146,9 @@ pub fn render(pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Wor
             ws.board_drag_moved(pane, &d, cx);
         }))
         .child(main);
-    // Task 7: the station detail panel goes here, right of the map.
+    if let Some((detail, missing)) = ws.board_detail(b, window, cx) {
+        root = root.child(super::detail_view::render(pane, b, &detail, missing, cx));
+    }
     if let Some(menu) = &b.ui.menu {
         root = root.child(menu_overlay(pane, menu, &snapshot, &k, cx));
     }

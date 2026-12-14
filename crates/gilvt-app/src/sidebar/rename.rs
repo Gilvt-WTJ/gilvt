@@ -122,6 +122,11 @@ impl RenameField {
         self.text.text()
     }
 
+    /// Starts with the cursor after the text instead of all of it selected (typing adds, not replaces).
+    pub fn deselect(&mut self) {
+        self.text.deselect();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.marked.is_some() {
             return; // IME composition owns the keyboard.

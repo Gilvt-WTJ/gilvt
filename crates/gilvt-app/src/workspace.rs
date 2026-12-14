@@ -751,7 +751,7 @@ impl Workspace {
                 }
                 match self.panes.get(id) {
                     Some(PaneView::Monitor(m)) => el = el.child(crate::monitor::view::render(self, pane, m, window, cx)),
-                    Some(PaneView::Board(b)) => el = el.child(crate::board::view::render(pane, b, window, cx)),
+                    Some(PaneView::Board(b)) => el = el.child(crate::board::view::render(self, pane, b, window, cx)),
                     Some(pane_view) => el = el.children(pane_view.element()),
                     None => {}
                 }

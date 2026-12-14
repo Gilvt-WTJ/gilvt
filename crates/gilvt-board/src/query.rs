@@ -72,6 +72,11 @@ pub struct CardDetail {
     pub position: (usize, usize),
     pub events: Vec<EventView>,
     pub conclusion: Option<String>,
+    /// Every card on its line in order (itself included, at `position.0 - 1`) with its status (a task's
+    /// summarised from its changes).
+    pub siblings: Vec<(CardId, Status)>,
+    /// The project's directory no longer exists.
+    pub missing: bool,
 }
 
 /// A task's own status, else summarised from its changes: all dropped = dropped, all the rest done = done,
@@ -210,18 +215,20 @@ impl Board {
     pub fn card_detail(&self, id: CardId) -> Result<CardDetail, BoardError> {
         let snap = self.snapshot()?;
         for p in &snap.projects {
+            let changes = |cs: &[CardView]| cs.iter().map(|c| (c.id, c.status.unwrap_or(Status::Todo))).collect::<Vec<_>>();
             let found = p.tasks.iter().enumerate().find_map(|(ti, t)| {
                 if t.card.id == id {
-                    return Some((t.card.clone(), None, (ti + 1, p.tasks.len())));
+                    let siblings = p.tasks.iter().map(|t| (t.card.id, task_status(t))).collect();
+                    return Some((t.card.clone(), None, (ti + 1, p.tasks.len()), siblings));
                 }
                 let ci = t.changes.iter().position(|c| c.id == id)?;
-                Some((t.changes[ci].clone(), Some((t.card.id, t.card.title.clone())), (ci + 1, t.changes.len())))
+                Some((t.changes[ci].clone(), Some((t.card.id, t.card.title.clone())), (ci + 1, t.changes.len()), changes(&t.changes)))
             });
             let found = found.or_else(|| {
                 let li = p.loose.iter().position(|c| c.id == id)?;
-                Some((p.loose[li].clone(), None, (li + 1, p.loose.len())))
+                Some((p.loose[li].clone(), None, (li + 1, p.loose.len()), changes(&p.loose)))
             });
-            let Some((card, task, position)) = found else { continue };
+            let Some((card, task, position, siblings)) = found else { continue };
             let events = self.events(id)?;
             let conclusion = events
                 .iter()
@@ -230,7 +237,7 @@ impl Board {
                 .map(|e| e.text.clone())
                 .or_else(|| (!card.notes.is_empty()).then(|| card.notes.clone()));
             let project = ProjectRef { id: p.id, name: p.name.clone(), path: p.path.clone() };
-            return Ok(CardDetail { card, project, task, position, events, conclusion });
+            return Ok(CardDetail { card, project, task, position, events, conclusion, siblings, missing: p.missing });
         }
         Err(BoardError::NotFound(id))
     }

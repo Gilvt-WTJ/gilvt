@@ -67,6 +67,22 @@ impl SessionCenterView {
         }
     }
 
+    /// The project board's 「打开会话回看」: the 待 Review tab with `key`'s review open (selected when the queue
+    /// lists it; opened on its own otherwise). Never moves the review cursor.
+    pub(crate) fn open_review_for(&mut self, key: SessionKey, window: &mut Window, cx: &mut Context<Self>) {
+        self.set_tab(crate::session_center::model::Tab::Review, window, cx);
+        self.sync(cx);
+        if let Some(index) = self.list.rows.iter().position(|row| row.key == key) {
+            self.selection.set(&self.list.rows, index);
+            self.open_review(cx);
+            return;
+        }
+        self.surface = Some(Surface::new(key));
+        self.notice = None;
+        self.terminate_confirm = None;
+        self.reload(cx);
+    }
+
     /// Opens (or reloads) the read-only review of the selected row. This never moves the review cursor.
     pub(crate) fn open_review(&mut self, cx: &mut Context<Self>) {
         let Some(key) = self

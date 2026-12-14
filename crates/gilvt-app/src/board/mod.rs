@@ -1,6 +1,8 @@
 //! The project board (spec 2026-12-14 §4.4, §5): one `BoardState` global holding the open board and its latest
 //! snapshot, shared by the board UI and `gilvt board` writes arriving over IPC.
 
+pub mod detail_model;
+pub mod detail_view;
 pub mod line_model;
 #[cfg(test)]
 mod line_model_tests;
@@ -123,6 +125,11 @@ pub fn apply(op: Op, pane: Option<u64>, cx: &mut App) -> Result<Applied, BoardEr
     Ok(applied)
 }
 
+/// One card's detail, read from the open board (None when it is gone or the board is not open).
+pub fn card_detail(id: CardId, cx: &App) -> Option<gilvt_board::CardDetail> {
+    cx.try_global::<BoardState>()?.board.as_ref()?.card_detail(id).ok()
+}
+
 /// A line on the map: its project and task (None = 未分组).
 pub type LineKey = (ProjectId, Option<CardId>);
 
@@ -140,6 +147,11 @@ pub struct BoardPane {
     pub scrolled_to: Rc<RefCell<HashMap<LineKey, CardId>>>,
     /// The inline field being typed in (add a station / task, rename), with its event subscription.
     pub field: Option<(Editing, Entity<RenameField>, Rc<Subscription>)>,
+    /// The selected station's detail as last read, with the board `version` it was read at (so the panel
+    /// reads the database once per change, not every frame).
+    pub detail: Rc<RefCell<Option<(CardId, u64, Rc<gilvt_board::CardDetail>)>>>,
+    /// The detail panel's vertical scroll.
+    pub detail_scroll: ScrollHandle,
 }
 
 impl BoardPane {
@@ -151,7 +163,24 @@ impl BoardPane {
             line_scrolls: Rc::default(),
             scrolled_to: Rc::default(),
             field: None,
+            detail: Rc::default(),
+            detail_scroll: ScrollHandle::new(),
         }
+    }
+
+    /// The selected station's detail (cached per board version).
+    pub fn selected_detail(&self, cx: &App) -> Option<Rc<gilvt_board::CardDetail>> {
+        let id = self.ui.selected?;
+        let version = cx.try_global::<BoardState>()?.version;
+        let mut cache = self.detail.borrow_mut();
+        if let Some((cid, v, d)) = cache.as_ref() {
+            if *cid == id && *v == version {
+                return Some(d.clone());
+            }
+        }
+        let d = Rc::new(card_detail(id, cx)?);
+        *cache = Some((id, version, d.clone()));
+        Some(d)
     }
 
     pub fn line_scroll(&self, key: LineKey) -> ScrollHandle {
@@ -217,12 +246,17 @@ pub enum Editing {
     AddTask { project: ProjectId },
     RenameCard(CardId),
     RenameProject(ProjectId),
+    /// The detail panel's 「要做什么 / 定了什么」 (saved on ⏎ and on blur; may be emptied).
+    Notes(CardId),
 }
 
 impl Editing {
     /// The board operation for the typed `text` (None: nothing to do). `project_dir` resolves a project's path.
     pub fn op(&self, text: &str, project_dir: impl Fn(ProjectId) -> Option<std::path::PathBuf>) -> Option<Op> {
         let text = text.trim();
+        if let Editing::Notes(id) = self {
+            return Some(Op::SetNotes { id: *id, text: text.to_string() });
+        }
         if text.is_empty() {
             return None;
         }
@@ -232,6 +266,7 @@ impl Editing {
             Editing::AddTask { project } => Op::Add { project_dir: project_dir(*project)?, title, parent: None, task: true, note: None },
             Editing::RenameCard(id) => Op::Rename { id: *id, title },
             Editing::RenameProject(project) => Op::RenameProject { project: *project, name: title },
+            Editing::Notes(_) => unreachable!("handled above"),
         })
     }
 }
@@ -260,5 +295,7 @@ mod tests {
         assert_eq!(Editing::RenameProject(1).op("名", dir), Some(Op::RenameProject { project: 1, name: "名".into() }));
         assert_eq!(Editing::RenameCard(4).op("  ", dir), None, "empty: nothing");
         assert_eq!(Editing::AddTask { project: 9 }.op("x", dir), None, "the project is gone");
+        assert_eq!(Editing::Notes(4).op(" 定了 ", dir), Some(Op::SetNotes { id: 4, text: "定了".into() }));
+        assert_eq!(Editing::Notes(4).op("", dir), Some(Op::SetNotes { id: 4, text: String::new() }), "notes may be emptied");
     }
 }
