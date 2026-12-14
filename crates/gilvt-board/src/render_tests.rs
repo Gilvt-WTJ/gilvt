@@ -109,7 +109,6 @@ fn export_markdown_matches_spec_format() {
     b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None }, Some(&sess), 1_800_000_000).unwrap();
     set(&mut b, c2, Status::Doing);
     add_change(&mut b, None, "零散");
-    let snap = b.snapshot().unwrap();
     let md = export_markdown(&b, Some(&proj())).unwrap();
     let at = crate::timefmt::local_iso_minute(1_800_000_000);
     let c0 = crate::timefmt::local_iso_minute(100);
