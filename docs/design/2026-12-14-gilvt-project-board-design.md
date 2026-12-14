@@ -46,7 +46,8 @@ gilvt 需要一个**跨会话、跨项目、不被 compact 冲掉**的进展视�
 ## 4. 数据模型与存储
 
 ### 4.1 位置与项目
-- 看板数据：`~/Library/Application Support/gilvt/board.db`（SQLite，与其他状态文件同目录，不进仓库）。
+- 看板数据：`~/Library/Application Support/gilvt/state/board.db`（SQLite，WAL 模式，与其他状态文件同在 `state/`，不进仓库）。
+  - *实现偏差*：最初写的是 `gilvt/board.db`；实现放进 `state/`，与 `workspace.json` 等状态文件同目录。
 - **项目** = 一个目录：在 git 仓库里时是主工作区根（`git rev-parse --git-common-dir` 的上一级，所有 worktree 归到同一个项目）；不在 git 仓库里时就是 cwd。
 - 项目名默认取目录名，可在界面里改名；目录被移走时项目保留，标「目录不存在」。
 
@@ -106,11 +107,14 @@ gilvt board export [--project <p>] # 导出 Markdown
 
 ## 6. 让 Agent 记得用：上下文注入
 
+- *实现偏差*：没有注册新的 hook。注入由已有的 `gilvt hook <agent> SessionStart` 命令在转发状态之后打印（`hookSpecificOutput.additionalContext`，见 `crates/gilvt-client/src/hook/board_context.rs`）。下面是原设计：
 - 新增一个**同步**的 SessionStart 上下文 hook（与现有 fire-and-forget 状态 hook 分开），在 `startup` / `resume` / `compact` 时输出**当前项目**的看板摘要（进行中 + 待做，最多约 15 行）和一句用法提示，作为 `additionalContext`。当前项目不在看板上或为空时不输出。
 - 只读打开数据库、不经 app，<50ms；失败时不输出、返回 0。
 - Codex 的 SessionStart 是否支持注入、字段名，以 fixture 为准；不支持则只靠约定。
+  - *结论*：codex-cli 0.177.4 的内嵌 schema 支持 SessionStart 的 `hookSpecificOutput.additionalContext`，Codex 也注入（fixture `crates/gilvt-client/tests/fixtures/codex-session-start-output.json`）。
 - `gilvt board --help` 末尾附一段可粘贴到 `CLAUDE.md` / `AGENTS.md` 的约定；gilvt 不自动改这些文件。
 - 配置 `[board] inject_context = true`（默认开）。
+  - *实现*：这个设置属于 app 的设置（`config.toml`，由 gilvt-app 的 `settings.rs` 解析）；`gilvt hook` 进程不经 app，直接读同一个 `config.toml` 的这一项，两边保持一致。
 
 ## 7. 界面：线路图
 
@@ -147,6 +151,9 @@ gilvt board export [--project <p>] # 导出 Markdown
 ### 7.3 与已有界面的连接
 - **左栏**：按项目分组时，组头显示该项目的看板进度「4/9」，点击打开看板并筛选到该项目。
 - **检查器「过程」**：当前会话关联了 doing 的卡片时，在状态卡下方显示「看板 #5 board 命令行 · 任务 #3 2/5」，点击打开看板并选中该站。
+
+### 7.3a 布局保存
+- *实现偏差*：`workspace.json` 的窗口快照用 serde 默认字段 `board` / `board_active`（与监控官的 `monitor` / `monitor_active` 相同）记看板标签，旧文件照常加载，没有升快照 `VERSION`。只有看板标签的窗口不写进文件（与监控官相同）。
 
 ### 7.4 DebugState
 新增 `board` 节（字段只增不改，写进 `docs/debug-state.md`）：文件路径、解析错误数、筛选中的项目、每个项目 → 每条线（任务 id、`rect`）→ 每个站（id、title、status、关联会话数、`rect`）、选中站、详情面板 `rect` 及其按钮 `rect`、检查器看板行 `rect`、左栏进度 `rect`。

@@ -1039,6 +1039,7 @@ fn board_debug() -> BoardDebug {
             notes_rect: r(6.0),
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
+        chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }],
     }
 }
 
@@ -1061,6 +1062,7 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0]}));
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));
     let store = serde_json::to_value(BoardStoreDebug { path: "/s/board.db".into(), access: "read_only_newer", notice: Some("n".into()), cards: 4 }).unwrap();
     assert_eq!(store, json!({"path": "/s/board.db", "access": "read_only_newer", "notice": "n", "cards": 4}));
 }

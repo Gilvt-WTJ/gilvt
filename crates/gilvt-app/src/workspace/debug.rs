@@ -268,7 +268,10 @@ impl Workspace {
                 notes_rect: rect(RectId::BoardDetailNotes),
             }
         });
-        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects })
+        let mut chips = vec![ds::BoardChipDebug { kind: "all", project: None, active: model.filter.is_none(), rect: rect(RectId::BoardChip(0)) }];
+        chips.extend(snapshot.projects.iter().map(|p| ds::BoardChipDebug { kind: "project", project: Some(p.path.display().to_string()), active: model.filter == Some(p.id), rect: rect(RectId::BoardChip(p.id)) }));
+        chips.push(ds::BoardChipDebug { kind: "dropped", project: None, active: b.ui.show_dropped, rect: rect(RectId::BoardChip(-1)) });
+        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips })
     }
 
     /// The editor panes of every tab, in tab then layout order.

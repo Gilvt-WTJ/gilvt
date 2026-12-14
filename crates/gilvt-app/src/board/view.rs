@@ -86,14 +86,15 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
 
     // Chips: 全部, each project (with its color), 显示已放弃.
     let mut chips = div().flex().flex_wrap().gap(px(6.)).items_center();
-    chips = chips.child(chip("board-chip-all", None, crate::i18n::text("全部项目", "All Projects").into(), model.filter.is_none(), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, None, cx))));
+    chips = chips.child(chip("board-chip-all", RectId::BoardChip(0), None, crate::i18n::text("全部项目", "All Projects").into(), model.filter.is_none(), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, None, cx))));
     for p in &snapshot.projects {
         let id = p.id;
         let color = model.projects.iter().find(|s| s.id == id).map(|s| s.color).unwrap_or_else(|| project_color(p, &theme.ui));
-        chips = chips.child(chip(("board-chip", id as usize), Some(color), p.name.clone().into(), model.filter == Some(id), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Some(id), cx))));
+        chips = chips.child(chip(("board-chip", id as usize), RectId::BoardChip(id), Some(color), p.name.clone().into(), model.filter == Some(id), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Some(id), cx))));
     }
     chips = chips.child(chip(
         "board-chip-dropped",
+        RectId::BoardChip(-1),
         None,
         crate::i18n::text("显示已放弃", "Show Dropped").into(),
         b.ui.show_dropped,
@@ -161,7 +162,7 @@ fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hs
     line_model::build(&snap, None, false, &|_| None, &accents(ui)).projects.first().map(|s| s.color).unwrap_or(line_model::GREY)
 }
 
-fn chip(id: impl Into<gpui::ElementId>, color: Option<Hsla>, label: SharedString, on: bool, k: &Colors, click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
+fn chip(id: impl Into<gpui::ElementId>, rect: RectId, color: Option<Hsla>, label: SharedString, on: bool, k: &Colors, click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
     div()
         .id(id)
         .flex()
@@ -175,6 +176,8 @@ fn chip(id: impl Into<gpui::ElementId>, color: Option<Hsla>, label: SharedString
         .bg(if on { k.chip_on } else { k.chip })
         .text_color(if on { k.text } else { k.dim })
         .cursor_pointer()
+        .relative()
+        .children(rects::recorder(rect))
         .children(color.map(|c| div().size(px(8.)).rounded_full().bg(c)))
         .child(label)
         .on_click(click)

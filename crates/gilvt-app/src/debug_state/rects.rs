@@ -171,6 +171,8 @@ pub enum RectId {
     BoardStation(i64),
     /// The 「＋」 at the end of a board line (project, task card id; 0 = 未分组).
     BoardAddStation(i64, i64),
+    /// A chip above the board map: 0 = 全部项目, -1 = 显示已放弃, otherwise the project id.
+    BoardChip(i64),
     /// The board's station detail panel.
     BoardDetail,
     /// Its 「新建 Agent 开始做」.

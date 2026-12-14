@@ -686,6 +686,34 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AJ8 | `codex` 用 `spawn_agent` 派出 2 个 subagent 再 `wait` | 同 AJ1：「等待 2 个」→「等待 1 个」→ 空闲 | [AJ8](../tests/gui/cases/AJ/AJ8.md) |
 | AJ9 | 真实 `claude` 派出后台 subagent，端到端 | 同 AJ2，汇总区与时间线显示其结果 | [AJ9](../tests/gui/cases/AJ/AJ9.md) 真实 claude（fake agent 无法覆盖真实时序） |
 
+## AK. 项目看板
+
+`gilvt board` 命令行在 `~/Library/Application Support/gilvt/state/board.db`（SQLite）里记录任务与 change，Agent 在 pane 里调用时自动关联到它的会话；`⌘⇧B`（视图菜单「项目看板」）打开所有窗口共用的「◈ 看板」标签，按项目画出任务线路图；点站点看详情（正在做的会话、结论），可以新建 Agent 接着做。左栏项目分组与检查器显示看板进度。Agent 会话启动、恢复、compact 时，`gilvt hook <agent> SessionStart` 把当前项目的看板摘要交还给 Agent（`[board] inject_context`）。
+
+| # | 操作 | 期望 | 用例 |
+|---|------|------|------|
+| AK1 | `claude @scenario:board-split`，再在同一 pane `claude "继续看板 #<CLI>"` | 线路图里「Board demo」三站依次 done / doing / todo，doing 站带 claude 圆点；`board_store.cards` 正确 | [AK1](../tests/gui/cases/AK/AK1.md) |
+| AK2 | 在 pane 里运行 `gilvt board` 的 list / show / next / export，以及 `show` 不存在的 id | 各子命令输出正确；错误 id 打印「#… 不存在」并退出 1 | [AK2](../tests/gui/cases/AK/AK2.md) |
+| AK3 | 点 AK1 里的 doing 站 | 详情 `live[0]` 是这个 pane 的会话（`session_id` 与左栏行相同） | [AK3](../tests/gui/cases/AK/AK3.md) |
+| AK4 | CLI 连不上 app（`env -u GILVT_SOCKET`）时 `add`，再重启 app | CLI 直接写 `board.db`；重启后看板上有这张卡 | [AK4](../tests/gui/cases/AK/AK4.md) |
+| AK5 | 两个 pane 同时循环 `gilvt board note` 各 50 次 | 一条都不丢：同一张卡经过 100 条备注 | [AK5](../tests/gui/cases/AK/AK5.md) |
+| AK6 | `board.db` 写成垃圾后重启 | 提示「看板数据损坏，已移到 board.db.corrupt-N…」，原文件改名，空看板 | [AK6](../tests/gui/cases/AK/AK6.md) |
+| AK7 | `schema_version` 改成 2 后重启 | 看板只读并提示「看板由更新版本的 gilvt 写入」；CLI 写入报错退出 1 | [AK7](../tests/gui/cases/AK/AK7.md) |
+| AK8 | git 仓库与它的 worktree 里各 `add` 一张卡 | 归为同一个项目；左栏两处的项目分组进度相同 | [AK8](../tests/gui/cases/AK/AK8.md) |
+| AK9 | 非 git 目录里 `add` | 新项目以目录名出现 | [AK9](../tests/gui/cases/AK/AK9.md) |
+| AK10 | 有未完成卡片的项目里启动 Agent；`[board] inject_context = false` 时再启动 | SessionStart 注入当前项目的看板摘要（`[gilvt 项目看板 · <项目>]`）；关掉后没有 | [AK10](../tests/gui/cases/AK/AK10.md) |
+| AK11 | 看板顶部筛选项、未分组、已放弃 | 按项目筛选；未分组是灰线；已放弃默认隐藏，「显示已放弃」后出现 | [AK11](../tests/gui/cases/AK/AK11.md) |
+| AK12 | 拖动站点换顺序、拖到另一条线 | 顺序与所属任务随之改变（DebugState 断言） | [AK12](../tests/gui/cases/AK/AK12.md) 手动（拖放需要人用鼠标拖：Peekaboo 合成拖动未在 gpui 拖放上验证） |
+| AK13 | 点 done / doing / todo 三种站 | done：结论、用时、「重新打开」「打开会话回看」；doing：会话卡片（等你时描边）；todo：「新建 Agent 开始做」「标为进行中」，标出是否下一个 | [AK13](../tests/gui/cases/AK/AK13.md) |
+| AK14 | doing 站详情里点「跳到 pane」「过程检查器」 | 回到那个 pane；检查器「过程」跟随该会话 | [AK14](../tests/gui/cases/AK/AK14.md) |
+| AK15 | todo 站点「新建 Agent 开始做」 | 项目目录新标签启动 Agent，命令带「继续看板 #…」提示；Agent `start` 后站变 doing | [AK15](../tests/gui/cases/AK/AK15.md) |
+| AK16 | 左栏项目分组标题的「看板 N/M」，点击 | 显示该项目进度；点击打开看板并筛到该项目 | [AK16](../tests/gui/cases/AK/AK16.md) |
+| AK17 | 会话在做一张卡时看检查器，点「看板 #…」行 | 状态卡下有这一行；点击打开看板并选中该站 | [AK17](../tests/gui/cases/AK/AK17.md) |
+| AK18 | 第二个窗口里按 ⌘⇧B；重启 | 切回已有看板的窗口（看板只有一个）；重启后看板标签恢复 | [AK18](../tests/gui/cases/AK/AK18.md) |
+| AK19 | 远端 pane 里运行 `gilvt board` | 提示「远端会话暂不支持看板」并退出 1 | [AK19](../tests/gui/cases/AK/AK19.md) |
+| AK20 | 真实 `claude` 在有卡片的项目里 `/compact` 后问看板 | compact 后的上下文含看板摘要 | [AK20](../tests/gui/cases/AK/AK20.md) 真实 claude（需要真实 compact） |
+| AK21 | 真实 `codex` 在有卡片的项目里启动后问看板 | SessionStart 注入生效（codex-cli 0.177.4 的 schema 支持 `additionalContext`） | [AK21](../tests/gui/cases/AK/AK21.md) 真实 codex（fake agent 只模拟格式，要确认真实 Codex 把注入交给模型） |
+
 ## 已知限制（M1）
 
 - Kitty 键盘协议只发送按下 / 重复事件，不发送按键抬起事件。

@@ -257,6 +257,7 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review }`：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应 |
 | `detail.notes_rect` | rect 或 `null` | 「要做什么 / 定了什么」的文字（点击进入编辑；编辑时是输入框） |
 | `add_station_rects` | 数组 | 每条线末尾的「＋」：`[{ task, project, rect }]`（`project` 是项目目录） |
+| `chips` | 数组 | 线路图上方的筛选项，按绘制顺序：`[{ kind, project, active, rect }]`。`kind`：`all`（「全部项目」）/ `project`（`project` 是项目目录，其余为 `null`）/ `dropped`（「显示已放弃」）；`active` = 亮着（筛选中的项目，或已放弃正在显示）；`rect` 点击 = 切换 |
 
 例：
 

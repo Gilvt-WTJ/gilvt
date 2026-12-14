@@ -287,6 +287,20 @@ pub struct BoardDebug {
     pub detail: Option<BoardDetailDebug>,
     /// The 「＋」 at the end of each line drawn, in drawing order.
     pub add_station_rects: Vec<BoardAddStationDebug>,
+    /// The chips above the map, in drawing order: 全部项目, one per project, 显示已放弃.
+    pub chips: Vec<BoardChipDebug>,
+}
+
+/// `windows[].board.chips[]`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardChipDebug {
+    /// `all` / `project` / `dropped`.
+    pub kind: &'static str,
+    /// The project's directory (`project` chips); null otherwise.
+    pub project: Option<String>,
+    /// The chip is on (the filter, or 「显示已放弃」 shown).
+    pub active: bool,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -418,8 +418,42 @@ codex_commands = ["codex"]              # 默认；[] 表示不包装；包装�
 | `snapshots/` | 「产物」标签的每轮工作区快照（M4a） |
 | `launcher.json` | 「新建 Agent」记住的选择（M3c） |
 | `codex-trust.json` / `codex-trust.lock` | Codex 信任哈希缓存（按 codex 版本 + gilvt 路径）/ 查询进行中的锁 |
+| `board.db`、`board.db-wal`、`board.db-shm` | 项目看板（SQLite，WAL 模式；见「项目看板」）。损坏时改名为 `board.db.corrupt-N` 并新建空库 |
 
 合并后的 Claude 设置文件与 gilvt 的 hooks 文件在 `$TMPDIR/gilvt-<uid>/`（合并文件 24 小时后清理）。
+
+## 项目看板
+
+一个全局看板记录各项目的任务（task）和 change，Agent 与人共用。存储层是 `crates/gilvt-board`（SQLite，CLI 与 app 共用）。
+
+### 命令行 `gilvt board`
+
+```bash
+gilvt board add --task "项目看板"           # 建任务
+printf 'a\nb\n' | gilvt board add --under 1 -   # 一行一个 change
+gilvt board start 2 / done 2 --note "结论" / drop / reopen / note / rename / move / rm / link
+gilvt board list [--all] [--all-projects] [--json]   # 默认只列当前项目未完成的
+gilvt board show <id> / next / export [--project <目录>]
+```
+
+- **项目** = 目录：git 仓库里是主工作区根（`git rev-parse --git-common-dir` 的上一级，worktree 归到同一个项目），否则是 cwd；项目名默认是目录名。卡片 id 全局唯一，跨项目可用。
+- 读命令只读打开数据库，不经 app。写命令在有 `GILVT_SOCKET` 时交给 app（app 按 `GILVT_PANE_ID` 把写入关联到该 pane 的 Agent 会话，界面即时刷新）；连不上 app 时直接写库，app 通过 `PRAGMA data_version` 轮询发现外部写入。
+- 远端 pane（`GILVT_LINK`）里拒绝并退出 1；未找到卡片、只读库写入等错误退出 1，用法错误退出 2。
+- `schema_version` 比本版本新时只读（界面提示「看板由更新版本的 gilvt 写入」，CLI 写入报错）。
+- `gilvt board --help` 末尾有一段可以贴进 `CLAUDE.md` / `AGENTS.md` 的约定；gilvt 不自动改这些文件。
+
+### 上下文注入
+
+Agent 会话 `startup` / `resume` / `compact` 时，已有的 `gilvt hook <agent> SessionStart` 在转发状态之后，把**当前项目**未完成的卡片摘要（`[gilvt 项目看板 · <项目>]` 开头，最多约 15 行）作为 `hookSpecificOutput.additionalContext` 打印出来（`crates/gilvt-client/src/hook/board_context.rs`）；不另外注册 hook。项目不在看板上或没有未完成的卡片时不输出。Claude 与 Codex 都支持（Codex 以 codex-cli 0.177.4 的内嵌 schema 为准，fixture 在 `crates/gilvt-client/tests/fixtures/codex-session-start-output.json`）。`config.toml` 的 `[board] inject_context = false` 关闭（hook 直接读文件，app 的设置里也有同名字段，两边保持一致）。
+
+### 界面
+
+- **「◈ 看板」标签**：`⌘⇧B` 或视图菜单「项目看板」。所有窗口只有一个看板标签，已有时 `⌘⇧B` 切到它所在的窗口。按项目分段画线路图：一个任务一条线，未分组的 change 是灰线；顶部按项目筛选、「显示已放弃」。拖动站点换顺序或换线，右键设状态、改名、删除，线末「＋」加站。
+- **站点详情**：doing 站列出正在做的会话（跳到 pane、过程检查器，在等你时带描边）；todo 站「新建 Agent 开始做」（用「新建 Agent」记住的选择，在项目目录新标签启动，初始提示「继续看板 #<id>「…」」）和「标为进行中」；done 站显示结论、用时与「打开会话回看」。
+- **左栏与检查器**：按项目分组时组头显示「看板 N/M」，点击打开看板并筛到该项目；检查器「过程」的状态卡下显示当前会话正在做的「看板 #id …」，点击打开看板并选中该站。
+- **持久化**：`workspace.json` 的窗口快照用 serde 默认字段 `board` / `board_active` 记看板标签（没有升 `VERSION`，恢复时排在监控官之后）。只有看板标签的窗口不写进文件，与监控官相同。
+
+代码：`crates/gilvt-board`（schema、操作、渲染）、`crates/gilvt-cli/src/board.rs`、`crates/gilvt-app/src/board/`（`BoardState`、线路图、详情、进度）。DebugState：顶层 `board_store`、`windows[].board`、`sidebar.sections[].board_progress`、`inspector.board_row`（`docs/debug-state.md`）。验收：`docs/compat-checklist.md` 的 AK 节，用例 `tests/gui/cases/AK/`；fake agent 剧本 `board-split`、`board-continue`。
 
 ## 检查器：过程（M3b）
 
