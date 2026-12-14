@@ -471,7 +471,7 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
     let at = match *menu {
         BoardMenu::Station { id, at } => {
             let card = find_card(snap, id);
-            let (title, status) = card.map(|(t, s)| (t, s)).unwrap_or_default();
+            let (title, status) = card.unwrap_or_default();
             let statuses = [
                 (Status::Todo, crate::i18n::text("标为待做", "Mark To Do")),
                 (Status::Doing, crate::i18n::text("标为进行中", "Mark Doing")),

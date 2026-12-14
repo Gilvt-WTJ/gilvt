@@ -1080,5 +1080,5 @@ fn board_absent_is_null() {
     let v = serde_json::to_value(&b).unwrap();
     assert_eq!(v["detail"], json!(null));
     assert_eq!(v["projects"][0]["lines"][0]["rect"], json!(null));
-    assert_eq!(serde_json::to_value(&top_level(1, false, None, 0)).unwrap()["board_store"]["cards"], 0);
+    assert_eq!(serde_json::to_value(top_level(1, false, None, 0)).unwrap()["board_store"]["cards"], 0);
 }

@@ -101,8 +101,8 @@ pub fn build(d: &CardDetail, live: &dyn Fn(&SessionRef) -> Option<LiveSession>, 
             DetailBody::Doing { live: on, gone }
         }
         Status::Todo => {
-            let before = d.siblings.iter().take(i.saturating_sub(1));
-            let prev_open = before.filter(|(_, s)| !finished(*s)).last().map(|(id, _)| *id);
+            let mut before = d.siblings.iter().take(i.saturating_sub(1));
+            let prev_open = before.rfind(|(_, s)| !finished(*s)).map(|(id, _)| *id);
             DetailBody::Todo { prev_open, is_next: prev_open.is_none() }
         }
         Status::Done => {

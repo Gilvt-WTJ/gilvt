@@ -151,6 +151,9 @@ pub type LineKey = (ProjectId, Option<CardId>);
 
 /// The 「◈ 看板」 tab's pane: keyboard focus, view state and the scroll positions of its lines. Drawn by the
 /// `Workspace` (`view::render`).
+/// A station detail read from the database: card id, the board `version` it was read at, the detail.
+pub type CachedDetail = (CardId, u64, Rc<gilvt_board::CardDetail>);
+
 #[derive(Clone)]
 pub struct BoardPane {
     pub focus: FocusHandle,
@@ -165,7 +168,7 @@ pub struct BoardPane {
     pub field: Option<(Editing, Entity<RenameField>, Rc<Subscription>)>,
     /// The selected station's detail as last read, with the board `version` it was read at (so the panel
     /// reads the database once per change, not every frame).
-    pub detail: Rc<RefCell<Option<(CardId, u64, Rc<gilvt_board::CardDetail>)>>>,
+    pub detail: Rc<RefCell<Option<CachedDetail>>>,
     /// The detail panel's vertical scroll.
     pub detail_scroll: ScrollHandle,
 }

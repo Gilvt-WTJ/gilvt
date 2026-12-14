@@ -217,7 +217,7 @@ impl Workspace {
         });
         // Events of a field that was already replaced (its blur arrives after the new one opened) are ignored.
         let sub = cx.subscribe_in(&field, window, move |ws, f, ev: &RenameEvent, window, cx| {
-            if !ws.board_mut(pane).is_some_and(|b| b.field.as_ref().is_some_and(|(_, cur, _)| cur == f)) {
+            if ws.board_mut(pane).is_none_or(|b| b.field.as_ref().is_none_or(|(_, cur, _)| cur != f)) {
                 return;
             }
             match ev {
