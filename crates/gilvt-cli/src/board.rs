@@ -116,7 +116,7 @@ impl Flags {
 
 /// `project_dir` is where `add` puts new cards (the caller's resolved project).
 pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Result<Cmd, String> {
-    let Some((name, rest)) = args.split_first() else { return Ok(Cmd::Help) };
+    let Some((name, rest)) = args.split_first() else { return Ok(Cmd::List { all: false, all_projects: false, json: false }) };
     let status = |rest: &[String], status| -> Result<Cmd, String> {
         let f = Flags::new(rest, &["--note"], &[])?;
         let (id, extra) = f.id_and_rest(name)?;

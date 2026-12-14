@@ -19,7 +19,9 @@ fn exec(a: &str, env: &Env) -> Outcome {
 
 #[test]
 fn parses_every_subcommand() {
-    assert_eq!(p("").unwrap(), Cmd::Help);
+    assert_eq!(p("").unwrap(), Cmd::List { all: false, all_projects: false, json: false });
+    assert_eq!(p("-h").unwrap(), Cmd::Help);
+    assert_eq!(p("help").unwrap(), Cmd::Help);
     assert_eq!(p("--help").unwrap(), Cmd::Help);
     assert_eq!(p("list --all --json").unwrap(), Cmd::List { all: true, all_projects: false, json: true });
     assert_eq!(p("list --all-projects").unwrap(), Cmd::List { all: false, all_projects: true, json: false });
