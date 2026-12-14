@@ -109,6 +109,7 @@ pub fn snapshot(t: &Timeline, prev: Option<&TimelineView>, failed: bool) -> Opti
             && p.session_tokens == t.session_tokens()
             && p.unparsed_streak == t.unparsed_streak()
             && p.subagents == subagents
+            && p.load == t.subagent_load()
     });
     if unchanged {
         return None;

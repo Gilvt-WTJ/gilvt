@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::{hooks, key, lines, payload, Driver};
-use gilvt_agent::{AgentKind, Change, Status, SubagentLoad};
+use gilvt_agent::{AgentKind, Change, Status, SubagentLoad, Timeline};
 use serde_json::json;
 
 const CLAUDE: AgentKind = AgentKind::Claude;
@@ -535,17 +535,46 @@ fn esc_during_a_foreground_wait_is_idle() {
     assert_eq!((s.status.clone(), s.subagents_running), (Status::Idle, 0));
 }
 
+/// Esc while a background subagent runs: the session keeps waiting on it (spec §2 后台), and goes idle once it
+/// finishes. The loads come from a real `Timeline`, as the app feeds them after each transcript batch.
 #[test]
-fn esc_keeps_counting_background_subagents() {
+fn esc_keeps_waiting_on_background_subagents() {
     let mut d = Driver::new();
-    let k = key(CODEX, "escbg");
-    d.hook(Some(1), CODEX, &payload("escbg", "UserPromptSubmit", json!({"prompt": "spawn"})));
-    let now = d.tick();
-    d.reg.set_subagents(&k, load(1, 1, true), true, now);
-    assert_eq!(d.session(&k).status, waiting(1));
-    d.transcript(&k, &[r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}"#.to_string()]);
+    let k = key(CLAUDE, "escbg");
+    let mut tl = Timeline::new(CLAUDE);
+    d.hook(Some(1), CLAUDE, &payload("escbg", "UserPromptSubmit", json!({"prompt": "spawn"})));
+    let ts = |s: u32| format!("2026-12-13T10:00:{s:02}.000Z");
+    let records = vec![
+        json!({"type": "user", "timestamp": ts(0), "message": {"role": "user", "content": "spawn"}}),
+        json!({"type": "assistant", "timestamp": ts(1), "message": {"id": "m1", "model": "claude-x",
+            "content": [{"type": "tool_use", "id": "toolu_bg", "name": "Task",
+                "input": {"subagent_type": "general-purpose", "description": "Watch", "prompt": "watch"}}],
+            "stop_reason": "tool_use"}}),
+        json!({"type": "user", "timestamp": ts(2), "toolUseResult": {"isAsync": true, "status": "async_launched", "agentId": "abg"},
+            "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "toolu_bg",
+                "content": "Async agent launched successfully.\nagentId: abg"}]}}),
+        json!({"type": "user", "timestamp": ts(3), "message": {"role": "user",
+            "content": [{"type": "text", "text": "[Request interrupted by user]"}]}}),
+    ];
+    for r in &records {
+        let line = r.to_string();
+        d.transcript(&k, &[line.clone()]);
+        tl.apply_transcript_line(&line);
+        let now = d.tick();
+        d.reg.set_subagents(&k, tl.subagent_load(), true, now);
+    }
     let s = d.session(&k);
-    assert_eq!((s.status.clone(), s.subagents_running, s.background_tasks), (Status::Idle, 1, 1));
+    assert_eq!((s.status.clone(), s.subagents_running, s.background_tasks), (waiting(1), 1, 1));
+
+    let done = json!({"type": "user", "timestamp": ts(30), "message": {"role": "user", "content":
+        "<task-notification>\n<task-id>abg</task-id>\n<tool-use-id>toolu_bg</tool-use-id>\n<status>completed</status>\n<result>ok</result>\n</task-notification>"}});
+    let line = done.to_string();
+    d.transcript(&k, &[line.clone()]);
+    tl.apply_transcript_line(&line);
+    let now = d.tick();
+    d.reg.set_subagents(&k, tl.subagent_load(), true, now);
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.subagents_running, s.background_tasks), (Status::Idle, 0, 0));
 }
 
 #[test]

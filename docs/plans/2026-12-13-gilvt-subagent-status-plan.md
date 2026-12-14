@@ -25,7 +25,7 @@
 
 1. **并行派发 3 个前台 subagents，逐个返回** → 计数 3→2→1，最后一个返回后变「思考中」，绝不在中途显示「思考中」或「空闲」。测试：Task 2 `parallel_foreground_counts_down`。
 2. **后台 subagent 在主回合结束后完成** → 回合结束显示「等待 1 个」，task-notification 到达后变「空闲」，不卡「思考中」。测试：Task 2 `background_finishes_after_turn_end`。
-3. **Esc 中断时有前台 subagent** → 前台的变 `Interrupted`，状态回「空闲」；后台的照旧计数。测试：Task 1 `interrupt_marks_foreground_only`。
+3. **Esc 中断时有前台 subagent** → 前台的变 `Interrupted`；有后台 subagent 还在跑时状态是「等待」（spec §2 后台），后台的照旧计数，全部结束后回「空闲」。测试：Task 1 `interrupt_marks_foreground_only`、status.rs `esc_keeps_waiting_on_background_subagents`。
 4. **session 结束（进程退出）时仍有 Running** → 全部 `Lost`，状态 `Ended`，不卡等待。测试：Task 3 `ended_session_marks_running_lost`。
 5. **只有 hooks（transcript 还没写）时 `SubagentStart` 到达** → 已计为运行中，transcript 到达后不重复计数。测试：Task 1 `hook_then_transcript_counts_once`。
 

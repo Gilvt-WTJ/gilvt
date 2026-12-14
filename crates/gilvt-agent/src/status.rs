@@ -303,6 +303,11 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
                 s.waiting_since = None;
                 s.turn_ended = false;
                 drop_foreground_load(s);
+                // Background subagents outlive the turn: the session keeps waiting on them (spec §2) instead of
+                // flashing idle until the next ledger load.
+                if s.load.background_running > 0 {
+                    s.status = Status::Waiting { subagents: running(s) };
+                }
             }
         }
         Event::Error { message } => {
