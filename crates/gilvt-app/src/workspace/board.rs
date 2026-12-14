@@ -40,8 +40,7 @@ impl Workspace {
             return;
         }
         let filter = self.focused_project(cx);
-        self.insert_board_tab(filter, window, cx);
-        self.active = 0;
+        self.active = self.insert_board_tab(filter, window, cx);
         self.focus_active(window, cx);
     }
 
@@ -52,15 +51,18 @@ impl Workspace {
         cx.try_global::<BoardState>()?.snapshot.projects.iter().find(|p| p.path == dir).map(|p| p.id)
     }
 
-    /// A new board tab at index 0 (the active tab is left to the caller).
-    pub(super) fn insert_board_tab(&mut self, filter: Option<ProjectId>, _window: &mut Window, cx: &mut Context<Self>) {
+    /// A new board tab in front, after a leading monitor tab (the order restore gives); returns its index. The
+    /// active tab is left to the caller (its index is kept pointing at the same tab).
+    pub(super) fn insert_board_tab(&mut self, filter: Option<ProjectId>, _window: &mut Window, cx: &mut Context<Self>) -> usize {
         let id = next_pane_id();
         self.panes.insert(id, PaneView::Board(BoardPane::new(filter, cx)));
+        let at = usize::from(self.tabs.first().is_some_and(|t| t.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Monitor(_))))));
         let had_tabs = !self.tabs.is_empty();
-        self.tabs.insert(0, Tab::new(PaneTree::new(id), id));
-        if had_tabs {
+        self.tabs.insert(at, Tab::new(PaneTree::new(id), id));
+        if had_tabs && self.active >= at {
             self.active += 1;
         }
+        at
     }
 
     fn board_mut(&mut self, pane: PaneId) -> Option<&mut BoardPane> {
@@ -227,6 +229,15 @@ impl Workspace {
             return;
         }
         self.board_apply(pane, Op::Move { id: dragged.card, parent: task, before }, cx);
+    }
+
+    /// A drag ended without a drop on the map (released anywhere): nothing is being dragged any more.
+    pub(crate) fn board_drag_ended(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(ui) = self.board_ui_mut(pane) {
+            if ui.drag.take().is_some() {
+                cx.notify();
+            }
+        }
     }
 
     pub(crate) fn board_drag_moved(&mut self, pane: PaneId, dragged: &DragState, cx: &mut Context<Self>) {

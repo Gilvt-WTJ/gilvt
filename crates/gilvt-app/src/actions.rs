@@ -254,7 +254,7 @@ pub fn menus(language: Language) -> Vec<Menu> {
             items: vec![
                 MenuItem::action("Zoom Pane", ZoomPane),
                 MenuItem::action(t("移到新标签 / 移回原标签", "Move Pane to New Tab / Back"), MovePaneToTab),
-                MenuItem::action(t("看板", "Board"), OpenBoard),
+                MenuItem::action(t("项目看板", "Project Board"), OpenBoard),
                 MenuItem::separator(),
                 MenuItem::action("Bigger", IncreaseFontSize),
                 MenuItem::action("Smaller", DecreaseFontSize),

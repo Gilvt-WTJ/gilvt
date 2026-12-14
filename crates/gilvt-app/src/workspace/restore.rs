@@ -86,7 +86,7 @@ impl Workspace {
             ws.open_tab(home, window, cx);
         }
         if snap.board {
-            ws.insert_board_tab(None, window, cx); // inserts at 0
+            let _ = ws.insert_board_tab(None, window, cx); // inserts at 0 (no monitor yet)
         }
         if snap.monitor {
             ws.open_monitor(window, cx); // inserts at 0 and activates it

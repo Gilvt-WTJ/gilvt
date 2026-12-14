@@ -138,6 +138,9 @@ pub fn render(pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Wor
                 ws.board_answer_delete(pane, false, cx);
             }
         }))
+        // Drops run before these (bubble order), so a drag released anywhere ends here.
+        .on_mouse_up(MouseButton::Left, cx.listener(move |ws, _, _, cx| ws.board_drag_ended(pane, cx)))
+        .on_mouse_up_out(MouseButton::Left, cx.listener(move |ws, _, _, cx| ws.board_drag_ended(pane, cx)))
         .on_drag_move(cx.listener(move |ws, e: &DragMoveEvent<DragState>, _, cx| {
             let d = e.drag(cx).clone();
             ws.board_drag_moved(pane, &d, cx);
