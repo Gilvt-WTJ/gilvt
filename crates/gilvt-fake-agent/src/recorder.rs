@@ -20,6 +20,8 @@ pub enum Trace {
     Hook { event: String, payload: Json },
     /// The user answered an approval dialog in the pane (gilvt sees the key press).
     ApprovalAnswered,
+    /// A line of a subagent's own transcript (Claude `<session>/subagents/agent-<id>.jsonl`).
+    SubagentLine { agent_id: String, line: String },
 }
 
 /// The session's files and hooks.
@@ -69,6 +71,20 @@ impl Output {
         }
     }
 
+    /// Appends one record to a subagent's transcript `path` (created with its directory at the first one).
+    pub fn subagent_line(&mut self, path: &Path, agent_id: &str, record: &Json) {
+        let text = serde_json::to_string(record).expect("json");
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        if let Ok(mut f) = OpenOptions::new().create(true).append(true).open(path) {
+            let _ = f.write_all(format!("{text}\n").as_bytes());
+        }
+        if let Some(t) = self.trace.as_mut() {
+            t.push(Trace::SubagentLine { agent_id: agent_id.to_string(), line: text });
+        }
+    }
+
     /// Fires `event` (nothing in lite mode). `subject` is what hook matchers test.
     pub fn hook(&mut self, event: &str, subject: Option<&str>, payload: Json) {
         if self.lite {
@@ -103,6 +119,18 @@ pub struct ToolRef {
     pub started: SystemTime,
     /// Claude: the uuid of the assistant record with the `tool_use` block.
     pub record_uuid: String,
+}
+
+/// A subagent in flight.
+#[derive(Clone, Debug)]
+pub struct SubRef {
+    /// Claude: the agent id (`a` + 16 hex digits); Codex: the task name.
+    pub agent_id: String,
+    /// The parent's call that launched it.
+    pub call: ToolRef,
+    pub background: bool,
+    pub agent_type: String,
+    pub description: String,
 }
 
 /// How a tool call ended.
@@ -153,6 +181,19 @@ pub trait Recorder {
     /// The turn ends normally (Stop).
     fn turn_end(&mut self, t: SystemTime);
     fn session_end(&mut self, t: SystemTime, reason: EndReason);
+    /// The parent launches a subagent (a background one's call returns at once).
+    fn subagent_start(&mut self, t: SystemTime, description: &str, agent_type: &str, background: bool) -> SubRef;
+    /// A call inside the subagent starts.
+    fn subagent_tool_start(&mut self, t: SystemTime, sub: &SubRef, tool: &str, input: &Json) -> ToolRef;
+    fn subagent_tool_end(&mut self, t: SystemTime, sub: &SubRef, call: &ToolRef, output: &str);
+    /// The subagent finishes with `result` (its final reply).
+    fn subagent_end(&mut self, t: SystemTime, sub: &SubRef, result: &str);
+    /// The user interrupted the parent while it waited for this foreground subagent.
+    fn subagent_interrupted(&mut self, t: SystemTime, sub: &SubRef);
+    /// The parent starts waiting for its foreground subagents (Codex `wait`; Claude's calls just block).
+    fn subagent_wait(&mut self, t: SystemTime, subs: &[SubRef]) -> Option<ToolRef>;
+    /// The wait ends: every subagent returned, or the user interrupted it.
+    fn subagent_wait_end(&mut self, t: SystemTime, call: &ToolRef, interrupted: bool);
     /// What the CLI prints on exit to say how to resume.
     fn resume_hint(&self) -> String;
 }

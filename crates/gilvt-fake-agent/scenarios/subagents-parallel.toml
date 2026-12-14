@@ -1,0 +1,50 @@
+description = "Subagent status (AJ1): two foreground subagents run in parallel, three steps each; the parent only waits. The survey takes 8 s, the lexer fix (which edits src/lexer.rs) 12 s, so the count goes 2 → 1 → 0."
+agent = "claude"
+
+[[step]]
+prompt = "Survey the parser and fix the lexer in parallel"
+
+[[step]]
+[step.subagent]
+description = "Survey the parser"
+type = "Explore"
+ms = 8000
+result = "The parser has three entry points. parse_line handles everything else."
+[[step.subagent.steps]]
+tool = "Grep"
+input = { pattern = "fn parse", path = "{cwd}/src" }
+result = "src/parser.rs"
+[[step.subagent.steps]]
+tool = "Read"
+input = { file_path = "{cwd}/src/parser.rs" }
+result = "fn parse_line() {}"
+[[step.subagent.steps]]
+tool = "Bash"
+input = { command = "wc -l src/parser.rs", description = "Count parser lines" }
+result = "120 src/parser.rs"
+
+[[step]]
+[step.subagent]
+description = "Fix the lexer"
+type = "general-purpose"
+ms = 12000
+result = "Fixed the off-by-one in the lexer. Tests pass."
+[[step.subagent.steps]]
+tool = "Read"
+input = { file_path = "{cwd}/src/lexer.rs" }
+result = "fn next_token() {}"
+[[step.subagent.steps]]
+tool = "Edit"
+input = { file_path = "{cwd}/src/lexer.rs", old_string = "i + 1", new_string = "i" }
+result = "The file has been updated."
+writes = [{ path = "{cwd}/src/lexer.rs", content = "fn next_token() { /* fixed */ }\n" }]
+[[step.subagent.steps]]
+tool = "Bash"
+input = { command = "cargo test lexer", description = "Run the lexer tests" }
+result = "test result: ok. 4 passed"
+
+[[step]]
+reply = "Both done: the parser survey is in, and the lexer is fixed."
+
+[[step]]
+idle = true

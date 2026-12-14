@@ -1,0 +1,32 @@
+description = "Subagent status (AJ2, AJ3): one background subagent (three steps, 20 s). The parent's turn ends right after launching it; the subagent finishes while the session is idle at the prompt."
+agent = "claude"
+
+[[step]]
+prompt = "Run the full test suite in the background"
+
+[[step]]
+[step.subagent]
+description = "Run the full test suite"
+type = "general-purpose"
+background = true
+ms = 20000
+result = "All 212 tests passed. No flaky tests seen."
+[[step.subagent.steps]]
+tool = "Bash"
+input = { command = "cargo test --workspace", description = "Run all tests" }
+result = "test result: ok. 212 passed"
+[[step.subagent.steps]]
+tool = "Read"
+input = { file_path = "{cwd}/target/test-report.txt" }
+result = "212 passed"
+[[step.subagent.steps]]
+tool = "Write"
+input = { file_path = "{cwd}/TEST-REPORT.md", content = "# Tests\n\n212 passed\n" }
+result = "File created successfully"
+writes = [{ path = "{cwd}/TEST-REPORT.md", content = "# Tests\n\n212 passed\n" }]
+
+[[step]]
+reply = "The test suite is running in the background; I'll report when it finishes."
+
+[[step]]
+idle = true

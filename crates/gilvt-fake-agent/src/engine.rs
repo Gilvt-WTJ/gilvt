@@ -6,6 +6,10 @@
 //! the last step the session stays idle: every line gets the default reply, until `/exit`, Ctrl-D or
 //! Ctrl-C twice. An interruption (Esc, a rejected approval with `on_no = "interrupt"`, a dismissed
 //! question) or an API error ends the turn early: the steps up to the next `idle` are skipped.
+//!
+//! Subagents run alongside: a `subagent` step launches one and the engine goes on; its steps and final
+//! reply happen whenever the engine waits (a tool call, a sleep, the prompt). A step that is not another
+//! subagent first waits for the foreground ones; background ones may outlive the turn.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -14,8 +18,8 @@ use std::time::{Duration, SystemTime};
 use serde_json::Value as Json;
 
 use crate::keys::Key;
-use crate::recorder::{EndReason, Outcome, Recorder, ToolRef};
-use crate::scenario::{OnNo, Step, TodoItem, ToolCall};
+use crate::recorder::{EndReason, Outcome, Recorder, SubRef, ToolRef};
+use crate::scenario::{OnNo, Step, Subagent, TodoItem, ToolCall};
 use crate::tui;
 use crate::Agent;
 
@@ -103,6 +107,32 @@ pub struct Settings {
     pub hide_cursor: bool,
 }
 
+/// A subagent the engine is running: its phases are step 0 start, step 0 end, …, the final reply.
+struct Running {
+    sub: SubRef,
+    /// The scenario's subagent, `{prompt}` / `{answer}` / `{cwd}` filled in.
+    spec: Subagent,
+    started: SystemTime,
+    phase: usize,
+    open: Option<ToolRef>,
+}
+
+impl Running {
+    /// When the next phase happens: `ms` is cut into one slice per step plus one for the final reply; a step
+    /// starts a quarter into its slice and ends with it.
+    fn next_at(&self) -> SystemTime {
+        let n = self.spec.steps.len() as u64;
+        let slot = self.spec.ms / (n + 1);
+        let i = (self.phase / 2) as u64;
+        let ms = match (i < n, self.phase % 2) {
+            (false, _) => self.spec.ms,
+            (true, 0) => i * slot + slot / 4,
+            (true, _) => (i + 1) * slot,
+        };
+        self.started + Duration::from_millis(ms)
+    }
+}
+
 enum Flow {
     Go,
     /// The turn ended early: skip to the next `idle`.
@@ -123,11 +153,12 @@ pub struct Engine<R: Recorder, I: Io> {
     ctrl_c: Option<SystemTime>,
     /// Keys typed while the engine waited (type-ahead), for the next prompt or dialog.
     typed_ahead: VecDeque<Key>,
+    subagents: Vec<Running>,
 }
 
 impl<R: Recorder, I: Io> Engine<R, I> {
     pub fn new(rec: R, io: I, steps: Vec<Step>, settings: Settings) -> Self {
-        Engine { rec, io, steps, s: settings, in_turn: false, prompt_shown: false, turn_prompt: String::new(), answer: String::new(), ctrl_c: None, typed_ahead: VecDeque::new() }
+        Engine { rec, io, steps, s: settings, in_turn: false, prompt_shown: false, turn_prompt: String::new(), answer: String::new(), ctrl_c: None, typed_ahead: VecDeque::new(), subagents: Vec::new() }
     }
 
     /// Runs the session to its end; returns the exit code.
@@ -157,7 +188,11 @@ impl<R: Recorder, I: Io> Engine<R, I> {
             }
         }
         if self.in_turn {
-            self.end_turn();
+            match self.wait_foreground() {
+                Flow::Go => self.end_turn(),
+                Flow::Skip => {}
+                Flow::Exit(code, reason) => return self.finish(code, reason),
+            }
         }
         loop {
             match self.read_line() {
@@ -173,6 +208,12 @@ impl<R: Recorder, I: Io> Engine<R, I> {
     }
 
     fn step(&mut self, step: &Step, last: bool) -> Flow {
+        if !matches!(step, Step::Subagent(_) | Step::Sleep(_) | Step::Exit(_)) {
+            match self.wait_foreground() {
+                Flow::Go => {}
+                flow => return flow,
+            }
+        }
         if step.in_turn() {
             if let Err(flow) = self.ensure_turn() {
                 return flow;
@@ -212,6 +253,10 @@ impl<R: Recorder, I: Io> Engine<R, I> {
                 Flow::Go
             }
             Step::Thinking { text, ms } => self.thinking(text, *ms),
+            Step::Subagent(spec) => {
+                self.start_subagent(spec);
+                Flow::Go
+            }
             Step::ApiError(message) => {
                 let now = self.io.now();
                 self.rec.api_error(now, message);
@@ -230,6 +275,83 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         self.io.write(&tui::tool_line(&call.tool, &input));
         self.apply_writes(call);
         self.run_tool(&r, call)
+    }
+
+    fn start_subagent(&mut self, spec: &Subagent) {
+        let fill_call = |c: &ToolCall| ToolCall { input: self.fill_json(&c.input), result: self.fill(&c.result), ..c.clone() };
+        let spec = Subagent {
+            description: self.fill(&spec.description),
+            steps: spec.steps.iter().map(fill_call).collect(),
+            result: self.fill(&spec.result),
+            ..spec.clone()
+        };
+        let now = self.io.now();
+        let sub = self.rec.subagent_start(now, &spec.description, &spec.agent_type, spec.background);
+        self.io.write(&tui::tool_line(&sub.call.tool, &sub.call.input));
+        self.subagents.push(Running { sub, spec, started: now, phase: 0, open: None });
+    }
+
+    /// When the next subagent phase is due.
+    fn next_subagent_event(&self) -> Option<SystemTime> {
+        self.subagents.iter().map(Running::next_at).min()
+    }
+
+    /// Runs every subagent phase that is due, earliest first, each at its own time.
+    fn pump_subagents(&mut self) {
+        let now = self.io.now();
+        while let Some(i) = (0..self.subagents.len()).filter(|i| self.subagents[*i].next_at() <= now).min_by_key(|i| self.subagents[*i].next_at()) {
+            let at = self.subagents[i].next_at();
+            let r = &mut self.subagents[i];
+            let (phase, sub) = (r.phase, r.sub.clone());
+            r.phase += 1;
+            match r.spec.steps.get(phase / 2).cloned() {
+                Some(call) if phase % 2 == 0 => {
+                    self.apply_writes(&call);
+                    let open = self.rec.subagent_tool_start(at, &sub, &call.tool, &call.input);
+                    self.subagents[i].open = Some(open);
+                }
+                Some(call) => {
+                    if let Some(open) = self.subagents[i].open.take() {
+                        self.rec.subagent_tool_end(at, &sub, &open, &call.result);
+                    }
+                }
+                None => {
+                    let done = self.subagents.remove(i);
+                    self.rec.subagent_end(at, &sub, &done.spec.result);
+                    self.io.write(&tui::result_line(&format!("{}: {}", sub.description, done.spec.result)));
+                }
+            }
+        }
+    }
+
+    /// Waits until the foreground subagents are back (the parent is blocked on them). Esc interrupts the turn.
+    fn wait_foreground(&mut self) -> Flow {
+        let fg: Vec<SubRef> = self.subagents.iter().filter(|r| !r.sub.background).map(|r| r.sub.clone()).collect();
+        if fg.is_empty() {
+            return Flow::Go;
+        }
+        let now = self.io.now();
+        let wait_call = self.rec.subagent_wait(now, &fg);
+        while let Some(next) = self.subagents.iter().filter(|r| !r.sub.background).map(Running::next_at).min() {
+            let left = next.duration_since(self.io.now()).unwrap_or_default();
+            if self.wait(left) {
+                let now = self.io.now();
+                let (stopped, rest): (Vec<Running>, Vec<Running>) = std::mem::take(&mut self.subagents).into_iter().partition(|r| !r.sub.background);
+                self.subagents = rest;
+                for r in stopped {
+                    self.rec.subagent_interrupted(now, &r.sub);
+                }
+                if let Some(call) = &wait_call {
+                    self.rec.subagent_wait_end(now, call, true);
+                }
+                return self.interrupt(true);
+            }
+        }
+        if let Some(call) = &wait_call {
+            let now = self.io.now();
+            self.rec.subagent_wait_end(now, call, false);
+        }
+        Flow::Go
     }
 
     /// The call's file effects, applied when it starts (`{cwd}` in paths and content is replaced).
@@ -391,12 +513,15 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         Flow::Skip
     }
 
-    /// Waits `d`; `true` when the user interrupted the turn (Esc / Ctrl-C) meanwhile.
+    /// Waits `d` (subagents run meanwhile); `true` when the user interrupted the turn (Esc / Ctrl-C).
     fn wait(&mut self, d: Duration) -> bool {
         let deadline = self.io.now() + d;
         loop {
-            let left = match deadline.duration_since(self.io.now()) {
+            self.pump_subagents();
+            let until = self.next_subagent_event().map_or(deadline, |e| e.min(deadline));
+            let left = match until.duration_since(self.io.now()) {
                 Ok(left) if !left.is_zero() => left,
+                _ if until < deadline => continue,
                 _ => return false,
             };
             match self.io.key(Some(left)) {
@@ -525,11 +650,19 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         }
     }
 
-    /// The next key for a prompt or dialog: type-ahead first.
+    /// The next key for a prompt or dialog: type-ahead first. Background subagents go on meanwhile.
     fn read_key(&mut self) -> Key {
-        match self.typed_ahead.pop_front() {
-            Some(k) => k,
-            None => self.io.key(None).unwrap_or(Key::Eof),
+        if let Some(k) = self.typed_ahead.pop_front() {
+            return k;
+        }
+        loop {
+            self.pump_subagents();
+            let Some(next) = self.next_subagent_event() else {
+                return self.io.key(None).unwrap_or(Key::Eof);
+            };
+            if let Some(key) = self.io.key(Some(next.duration_since(self.io.now()).unwrap_or_default())) {
+                return key;
+            }
         }
     }
 

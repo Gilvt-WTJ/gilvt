@@ -232,6 +232,8 @@ impl Run {
                 Trace::ApprovalAnswered => {
                     reg.approval_answered(1, true, now());
                 }
+                // gilvt reads subagent transcripts into the timeline only.
+                Trace::SubagentLine { .. } => {}
             }
             if let Some(s) = reg.get(&key) {
                 let short = short(&s.status);
@@ -245,15 +247,33 @@ impl Run {
 
     /// The session's timeline, fed like gilvt feeds it (hooks and transcript lines in order).
     pub fn timeline(&self) -> Timeline {
+        self.replay(|_| {})
+    }
+
+    /// Feeds the timeline like gilvt does, calling `each` after every trace item; returns the final timeline.
+    /// A subagent's transcript is linked to its parent call by its `agent-<id>.meta.json` (as gilvt does)
+    /// before its first line is applied.
+    pub fn replay(&self, mut each: impl FnMut(&Timeline)) -> Timeline {
         let mut tl = Timeline::new(self.kind());
         let mut t = t0();
+        let mut linked = BTreeSet::new();
         for item in &self.trace {
             t += Duration::from_millis(10);
             match item {
                 Trace::Hook { event, payload } => tl.apply_hook(event, payload, None, t),
                 Trace::Line(line) => tl.apply_transcript_line(line),
                 Trace::ApprovalAnswered => tl.approval_answered(t),
+                Trace::SubagentLine { agent_id, line } => {
+                    if linked.insert(agent_id.clone()) {
+                        let path = self.transcript.with_extension("").join("subagents").join(format!("agent-{agent_id}.jsonl"));
+                        if let Some(parent) = gilvt_agent::subagent_parent_tool_use(&path) {
+                            tl.link_subagent(agent_id, &parent);
+                        }
+                    }
+                    tl.apply_subagent_line(agent_id, line);
+                }
             }
+            each(&tl);
         }
         tl
     }

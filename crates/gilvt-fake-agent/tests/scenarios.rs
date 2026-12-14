@@ -240,6 +240,8 @@ fn every_builtin_is_covered() {
     covered.extend(["timeline", "timeline-live", "timeline-codex", "long-tool", "three-turns", "lite-mixed", "todo-states", "hist-claude", "hist-codex", "think-long", "long-title", "monitor-slow", "monitor-slow-en", "remote-approval", "hidden-cursor"]);
     // tests/gui_scenarios.rs: the artifacts tab's scenarios (the tools write real files).
     covered.extend(["artifacts-basic", "artifacts-turns", "artifacts-followups", "artifacts-many", "artifacts-running"]);
+    // tests/formats.rs: the subagent scenarios, replayed into gilvt's timeline.
+    covered.extend(["subagents-parallel", "subagents-background", "codex-subagents"]);
     for (name, _) in BUILTIN {
         assert!(covered.contains(&name), "add a test for the built-in scenario {name}");
     }

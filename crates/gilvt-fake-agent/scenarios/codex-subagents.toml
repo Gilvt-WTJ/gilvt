@@ -1,0 +1,28 @@
+description = "Subagent status, Codex: spawn_agent twice, then wait on both. parser_survey takes 8 s, lexer_fix 12 s (the count goes 2 → 1 → 0). Codex's rollout has no rows from inside a subagent, so the steps only apply their file writes."
+agent = "codex"
+
+[[step]]
+prompt = "Survey the parser and fix the lexer in parallel"
+
+[[step]]
+[step.subagent]
+description = "Survey the parser and list its entry points"
+type = "parser_survey"
+ms = 8000
+result = "The parser has three entry points. parse_line handles everything else."
+
+[[step]]
+[step.subagent]
+description = "Fix the off-by-one in the lexer"
+type = "lexer_fix"
+ms = 12000
+result = "Fixed the off-by-one in the lexer. Tests pass."
+[[step.subagent.steps]]
+tool = "apply_patch"
+writes = [{ path = "{cwd}/src/lexer.rs", content = "fn next_token() { /* fixed */ }\n" }]
+
+[[step]]
+reply = "Both done: the parser survey is in, and the lexer is fixed."
+
+[[step]]
+idle = true

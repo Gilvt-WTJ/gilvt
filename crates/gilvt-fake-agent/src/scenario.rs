@@ -16,7 +16,7 @@ pub const ENV_SCENARIOS_DIR: &str = "GILVT_FAKE_SCENARIOS_DIR";
 pub const SCENARIO_PREFIX: &str = "@scenario:";
 
 /// The built-in scenarios (`crates/gilvt-fake-agent/scenarios/*.toml`), by name.
-pub const BUILTIN: [(&str, &str); 29] = [
+pub const BUILTIN: [(&str, &str); 32] = [
     ("default", include_str!("../scenarios/default.toml")),
     ("ask-question", include_str!("../scenarios/ask-question.toml")),
     ("approve-bash", include_str!("../scenarios/approve-bash.toml")),
@@ -54,6 +54,10 @@ pub const BUILTIN: [(&str, &str); 29] = [
     ("long-title", include_str!("../scenarios/long-title.toml")),
     // GUI acceptance cases AC21 / AC23 (agents in an ssh shell).
     ("remote-approval", include_str!("../scenarios/remote-approval.toml")),
+    // GUI acceptance cases AJ (subagent status).
+    ("subagents-parallel", include_str!("../scenarios/subagents-parallel.toml")),
+    ("subagents-background", include_str!("../scenarios/subagents-background.toml")),
+    ("codex-subagents", include_str!("../scenarios/codex-subagents.toml")),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -102,6 +106,23 @@ pub struct TodoItem {
     pub status: String,
 }
 
+/// A subagent the parent launches (Claude `Agent`, Codex `spawn_agent`). It runs its `steps` spread over `ms`
+/// (each step in its own slice, the final reply in the last one), alongside whatever comes next.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Subagent {
+    pub description: String,
+    /// Claude: `subagent_type`; Codex: the `task_name`.
+    pub agent_type: String,
+    /// Launched in the background: the parent goes on (and may end its turn) at once. A foreground one
+    /// blocks the parent at its next step that is not another subagent.
+    pub background: bool,
+    /// Calls inside the subagent (`tool`, `input`, `result`, `writes`; no `ms`, no `exit_code`).
+    pub steps: Vec<ToolCall>,
+    /// Its final reply.
+    pub result: String,
+    pub ms: u64,
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
     /// The user types this prompt (a new turn).
@@ -119,6 +140,8 @@ pub enum Step {
     Sleep(Duration),
     /// The turn fails with this API error.
     ApiError(String),
+    /// A subagent starts; consecutive ones run in parallel.
+    Subagent(Subagent),
     /// The turn ends (Stop); the next turn starts with whatever the user types.
     Idle,
     /// The CLI exits with this code.
@@ -133,7 +156,10 @@ impl Step {
 }
 
 const TOP_KEYS: [&str; 7] = ["agent", "session", "lite", "cwd_title", "hide_cursor", "description", "step"];
-const KINDS: [&str; 11] = ["prompt", "tool", "approve", "ask", "todo", "reply", "thinking", "sleep", "api_error", "idle", "exit"];
+const KINDS: [&str; 12] =
+    ["prompt", "tool", "approve", "ask", "todo", "reply", "thinking", "sleep", "api_error", "idle", "exit", "subagent"];
+const SUBAGENT_KEYS: [&str; 6] = ["description", "type", "background", "steps", "result", "ms"];
+const SUBAGENT_STEP_KEYS: [&str; 4] = ["tool", "input", "result", "writes"];
 
 /// Keys a step of `kind` may have besides the kind key itself.
 fn extra_keys(kind: &str) -> &'static [&'static str] {
@@ -273,6 +299,7 @@ fn parse_step(v: &Value) -> Result<Step, String> {
             Some(code @ 0..=255) => Step::Exit(code as i32),
             _ => return Err("exit must be an exit code 0–255".into()),
         },
+        "subagent" => Step::Subagent(subagent(val)?),
         _ => unreachable!("kind is one of KINDS"),
     })
 }
@@ -302,6 +329,36 @@ fn tool_call(tool: String, input: Option<&Value>, t: &toml::Table) -> Result<Too
         Some(_) => return Err("writes must be an array of { path = \"…\", content = \"…\" }".into()),
     };
     Ok(ToolCall { tool, input, result, ms, exit_code, writes })
+}
+
+fn subagent(v: &Value) -> Result<Subagent, String> {
+    let t = v.as_table().ok_or("subagent must be a table: { description = \"…\", type = \"…\", ms = …, steps = [ … ] }")?;
+    if let Some(k) = t.keys().find(|k| !SUBAGENT_KEYS.contains(&k.as_str())) {
+        return Err(format!("unknown key `{k}` in subagent"));
+    }
+    let description = string(t.get("description").ok_or("a subagent needs a description")?, "subagent.description")?;
+    let agent_type = t.get("type").map(|v| string(v, "subagent.type")).transpose()?.unwrap_or_else(|| "general-purpose".into());
+    let background = match t.get("background") {
+        None => false,
+        Some(Value::Boolean(b)) => *b,
+        Some(_) => return Err("subagent.background must be true or false".into()),
+    };
+    let steps = match t.get("steps") {
+        None => Vec::new(),
+        Some(Value::Array(a)) => a
+            .iter()
+            .map(|s| {
+                let s = s.as_table().ok_or("subagent steps are { tool = \"…\", input = { … }, result = \"…\" }")?;
+                if let Some(k) = s.keys().find(|k| !SUBAGENT_STEP_KEYS.contains(&k.as_str())) {
+                    return Err(format!("unknown key `{k}` in a subagent step"));
+                }
+                tool_call(string(s.get("tool").ok_or("a subagent step needs a tool")?, "subagent step tool")?, s.get("input"), s)
+            })
+            .collect::<Result<_, _>>()?,
+        Some(_) => return Err("subagent.steps must be an array of tables".into()),
+    };
+    let result = t.get("result").map(|r| string(r, "subagent.result")).transpose()?.unwrap_or_default();
+    Ok(Subagent { description, agent_type, background, steps, result, ms: ms(t)? })
 }
 
 fn write_entry(v: &Value) -> Result<(String, String), String> {
@@ -536,6 +593,25 @@ exit = 0
         assert!(Scenario::parse("x", ok).is_ok());
         let e = Scenario::parse("x", "agent = \"codex\"\n[[step]]\nask = \"q\"\noptions = [\"a\"]").unwrap_err();
         assert!(e.contains("codex has none"), "{e}");
+    }
+
+    #[test]
+    fn subagent_steps() {
+        let text = "[[step]]\nprompt = \"go\"\n[[step]]\n[step.subagent]\ndescription = \"Dig\"\ntype = \"Explore\"\nbackground = true\nms = 8000\nresult = \"Found it.\"\n[[step.subagent.steps]]\ntool = \"Read\"\ninput = { file_path = \"a\" }\nresult = \"x\"\n";
+        let s = Scenario::parse("x", text).unwrap();
+        let read = ToolCall { tool: "Read".into(), input: json!({"file_path": "a"}), result: "x".into(), ms: 0, exit_code: None, writes: Vec::new() };
+        let want = Subagent { description: "Dig".into(), agent_type: "Explore".into(), background: true, steps: vec![read], result: "Found it.".into(), ms: 8000 };
+        assert_eq!(s.steps[1], Step::Subagent(want));
+        assert!(s.steps[1].in_turn());
+        let short = Scenario::parse("x", "[[step]]\nsubagent = { description = \"d\" }").unwrap();
+        assert!(matches!(&short.steps[0], Step::Subagent(a) if a.agent_type == "general-purpose" && !a.background && a.steps.is_empty()));
+        let e = |t: &str| Scenario::parse("x", t).unwrap_err();
+        assert!(e("[[step]]\nsubagent = { type = \"t\" }").contains("step 1: a subagent needs a description"));
+        assert!(e("[[step]]\nsubagent = { description = \"d\", colour = 1 }").contains("unknown key `colour` in subagent"));
+        assert!(e("[[step]]\nsubagent = { description = \"d\", background = \"yes\" }").contains("background must be"));
+        assert!(e("[[step]]\nsubagent = { description = \"d\", steps = [{ tool = \"R\", ms = 1 }] }").contains("unknown key `ms` in a subagent step"));
+        assert!(e("[[step]]\nsubagent = { description = \"d\", steps = [{ input = {} }] }").contains("needs a tool"));
+        assert!(e("[[step]]\nsubagent = \"d\"").contains("subagent must be a table"));
     }
 
     #[test]

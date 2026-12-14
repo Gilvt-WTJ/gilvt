@@ -7,7 +7,7 @@ use std::time::SystemTime;
 use serde_json::{json, Map, Value as Json};
 
 use crate::clock::{iso_utc, local_parts, random_bytes, unix_secs, uuid_v7};
-use crate::recorder::{EndReason, Outcome, Output, Recorder, ToolRef};
+use crate::recorder::{EndReason, Outcome, Output, Recorder, SubRef, ToolRef};
 use crate::scenario::TodoItem;
 use crate::CODEX_VERSION;
 
@@ -295,6 +295,77 @@ impl Recorder for CodexSession {
 
     fn resume_hint(&self) -> String {
         format!("To continue this session, run codex resume {}", self.session_id)
+    }
+
+    /// `spawn_agent {task_name, message}` (the scenario's type is the task name), its `SubAgentActivity`
+    /// started event, and the output naming the new agent's path. No hooks: Codex sends none for it.
+    fn subagent_start(&mut self, t: SystemTime, description: &str, agent_type: &str, background: bool) -> SubRef {
+        let id = call_id();
+        let input = json!({"task_name": agent_type, "message": description});
+        let meta = json!({"turn_id": self.turn_id});
+        let item = json!({"type": "function_call", "name": "spawn_agent", "namespace": "collaboration", "arguments": input.to_string(),
+            "call_id": id, "internal_chat_message_metadata_passthrough": meta});
+        self.line(t, "response_item", item);
+        let path = format!("/root/{agent_type}");
+        self.subagent_activity(t, &id, "started", agent_type, &path);
+        let output = json!({"task_name": path}).to_string();
+        self.line(t, "response_item", json!({"type": "function_call_output", "call_id": id, "output": output, "internal_chat_message_metadata_passthrough": meta}));
+        let call = ToolRef { id, tool: "spawn_agent".into(), input, started: t, record_uuid: String::new() };
+        SubRef { agent_id: agent_type.to_string(), call, background, agent_type: agent_type.to_string(), description: description.to_string() }
+    }
+
+    /// Codex's rollout has no records from inside a subagent (they are in its own thread).
+    fn subagent_tool_start(&mut self, t: SystemTime, _sub: &SubRef, tool: &str, input: &Json) -> ToolRef {
+        ToolRef { id: call_id(), tool: tool.to_string(), input: input.clone(), started: t, record_uuid: String::new() }
+    }
+
+    fn subagent_tool_end(&mut self, _t: SystemTime, _sub: &SubRef, _call: &ToolRef, _output: &str) {}
+
+    /// The `SubAgentActivity` completed event, then the agent's `FINAL_ANSWER` message to the parent.
+    fn subagent_end(&mut self, t: SystemTime, sub: &SubRef, result: &str) {
+        let path = format!("/root/{}", sub.agent_id);
+        let event_id = format!("subagent-completed-{}", chunk_id());
+        self.subagent_activity(t, &event_id, "completed", &sub.agent_id, &path);
+        self.line(t, "inter_agent_communication_metadata", json!({"trigger_turn": false}));
+        let text = format!("Message Type: FINAL_ANSWER\nTask name: /root\nSender: {path}\nPayload:\n{result}");
+        let message = json!({"type": "agent_message", "id": format!("amsg-{}", chunk_id()), "author": path, "recipient": "/root",
+            "content": [{"type": "input_text", "text": text}]});
+        self.line(t, "response_item", message);
+    }
+
+    fn subagent_interrupted(&mut self, _t: SystemTime, _sub: &SubRef) {}
+
+    /// `wait { ids }` on the agents' paths.
+    fn subagent_wait(&mut self, t: SystemTime, subs: &[SubRef]) -> Option<ToolRef> {
+        let id = call_id();
+        let ids: Vec<String> = subs.iter().map(|s| format!("/root/{}", s.agent_id)).collect();
+        let input = json!({"ids": ids});
+        let meta = json!({"turn_id": self.turn_id});
+        let item = json!({"type": "function_call", "name": "wait", "namespace": "collaboration", "arguments": input.to_string(),
+            "call_id": id, "internal_chat_message_metadata_passthrough": meta});
+        self.line(t, "response_item", item);
+        Some(ToolRef { id, tool: "wait".into(), input, started: t, record_uuid: String::new() })
+    }
+
+    fn subagent_wait_end(&mut self, t: SystemTime, call: &ToolRef, interrupted: bool) {
+        let secs = t.duration_since(call.started).map_or(0.0, |d| d.as_secs_f64());
+        let output = if interrupted { format!("aborted by user after {secs:.1}s") } else { json!({"timed_out": false}).to_string() };
+        let meta = json!({"turn_id": self.turn_id});
+        self.line(t, "response_item", json!({"type": "function_call_output", "call_id": call.id, "output": output, "internal_chat_message_metadata_passthrough": meta}));
+    }
+}
+
+impl CodexSession {
+    fn subagent_activity(&mut self, t: SystemTime, id: &str, kind: &str, task: &str, path: &str) {
+        let ms = unix_secs(t) * 1000;
+        let thread = format!("thread-{task}-{}", &self.session_id);
+        let model = if kind == "started" { json!(MODEL) } else { Json::Null };
+        let effort = if kind == "started" { json!("medium") } else { Json::Null };
+        let item = json!({"type": "SubAgentActivity", "model": model, "reasoning_effort": effort, "id": id, "kind": kind,
+            "agent_thread_id": thread, "agent_path": path});
+        let event = json!({"type": "item_completed", "thread_id": self.session_id, "turn_id": self.turn_id, "item": item,
+            "started_at_ms": ms, "completed_at_ms": ms});
+        self.line(t, "event_msg", event);
     }
 }
 

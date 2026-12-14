@@ -5,9 +5,13 @@
 mod common;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
 
 use common::{fixture_lines, fixtures, keys, keys_of, run, Opts, Run};
+use gilvt_agent::{SubagentLoad, SubagentState, Timeline, TurnOutcome};
+use gilvt_fake_agent::engine::Scripted;
 use gilvt_fake_agent::keys::Key;
+use gilvt_fake_agent::recorder::Trace;
 use gilvt_fake_agent::scenario::Scenario;
 use serde_json::Value;
 
@@ -27,6 +31,7 @@ fn runs(codex: bool) -> Vec<Run> {
             ("codex-approve", &[Key::Esc]),
             ("timeline-codex", &[]),
             ("hist-codex", &[]),
+            ("codex-subagents", &[]),
         ]
     } else {
         &[
@@ -45,6 +50,8 @@ fn runs(codex: bool) -> Vec<Run> {
             ("lite-mixed", &[Key::Char('n')]),
             ("todo-states", &[]),
             ("hist-claude", &[]),
+            ("subagents-parallel", &[]),
+            ("subagents-background", &[]),
         ]
     };
     let thinking = Scenario::parse("thinking", &format!("agent = \"{}\"\n{THINKING}", if codex { "codex" } else { "claude" })).unwrap();
@@ -173,7 +180,11 @@ fn check_records(codex: bool) {
         }
     }
     for run in runs(codex) {
-        for r in run.records() {
+        let subagent_lines = run.trace.iter().filter_map(|t| match t {
+            Trace::SubagentLine { line, .. } => Some(serde_json::from_str::<Value>(line).unwrap()),
+            _ => None,
+        });
+        for r in run.records().into_iter().chain(subagent_lines) {
             let kind = record_kind(&r, codex);
             let fields = known.get(&kind).unwrap_or_else(|| panic!("{dir}: record kind {kind} is in no fixture"));
             let invented: Vec<_> = record_keys(&r).into_iter().filter(|k| !fields.contains(k)).collect();
@@ -217,4 +228,109 @@ fn claude_records_carry_what_gilvt_reads() {
     assert_eq!(reply.pointer("/message/stop_reason"), Some(&"end_turn".into()));
     let ask = uses[0].pointer("/message/content/0/input/questions/0").unwrap();
     assert_eq!((ask["question"].as_str(), ask["options"][1]["label"].as_str()), (Some("Cats or dogs?"), Some("Dogs")));
+}
+
+/// Distinct `subagent_load()`s while the run's trace is replayed, in order.
+fn loads(r: &Run) -> (Vec<SubagentLoad>, Timeline) {
+    let mut seen: Vec<SubagentLoad> = Vec::new();
+    let tl = r.replay(|tl| {
+        let l = tl.subagent_load();
+        if seen.last() != Some(&l) {
+            seen.push(l);
+        }
+    });
+    (seen, tl)
+}
+
+fn load(running: usize, background_running: usize, only_waiting: bool) -> SubagentLoad {
+    SubagentLoad { running, background_running, only_waiting }
+}
+
+/// `want` appears in `seen` in this order (other loads may come between).
+fn in_order(seen: &[SubagentLoad], want: &[SubagentLoad]) -> bool {
+    let mut it = seen.iter();
+    want.iter().all(|w| it.any(|s| s == w))
+}
+
+#[test]
+fn parallel_subagents_count_down_in_gilvts_timeline() {
+    let r = run(&Scenario::builtin("subagents-parallel").unwrap(), Vec::new(), Opts::default());
+    let (seen, tl) = loads(&r);
+    // Review Focus 1: both run while the parent only waits; they return one by one; never idle in between.
+    assert!(in_order(&seen, &[load(2, 0, true), load(1, 0, true), load(0, 0, false)]), "{seen:?}");
+    let two = seen.iter().position(|l| l.running == 2).unwrap();
+    let zero = seen.iter().rposition(|l| l.running == 0 && !l.only_waiting).unwrap();
+    assert!(seen[two..zero].iter().all(|l| l.only_waiting), "the parent only waits until both are back: {seen:?}");
+    let subs = tl.subagents();
+    let got: Vec<_> = subs.iter().map(|s| (s.name.as_str(), s.agent_type.as_deref(), s.background, s.state, s.steps)).collect();
+    assert_eq!(
+        got,
+        [
+            ("Survey the parser", Some("Explore"), false, SubagentState::Done, 3),
+            ("Fix the lexer", Some("general-purpose"), false, SubagentState::Done, 3),
+        ]
+    );
+    assert!(subs.iter().all(|s| s.agent_id.is_some() && s.current_step.is_none() && s.tokens.is_some()));
+    assert_eq!(subs[0].files, Vec::<PathBuf>::new());
+    assert_eq!(subs[1].files, [r.cwd.join("src/lexer.rs")]);
+    assert_eq!(subs[1].result.as_deref(), Some("Fixed the off-by-one in the lexer. Tests pass."));
+    assert_eq!(std::fs::read_to_string(r.cwd.join("src/lexer.rs")).unwrap(), "fn next_token() { /* fixed */ }\n");
+    assert_eq!(tl.turns().len(), 1);
+    assert_eq!(tl.turns()[0].outcome, TurnOutcome::Done);
+}
+
+#[test]
+fn a_mid_run_subagent_shows_its_current_step() {
+    let r = run(&Scenario::builtin("subagents-parallel").unwrap(), Vec::new(), Opts::default());
+    let mut current = BTreeSet::new();
+    r.replay(|tl| {
+        for s in tl.subagents() {
+            if let Some(step) = s.current_step {
+                current.insert((s.name, step, s.steps));
+            }
+        }
+    });
+    assert!(current.iter().any(|(n, step, done)| n == "Fix the lexer" && step.starts_with("Edit") && *done == 1), "{current:?}");
+}
+
+#[test]
+fn background_subagent_outlives_the_turn_in_gilvts_timeline() {
+    let r = run(&Scenario::builtin("subagents-background").unwrap(), Vec::new(), Opts::default());
+    let (seen, tl) = loads(&r);
+    // Review Focus 2: the turn ends with it running (waiting on 1), then it finishes.
+    assert!(in_order(&seen, &[load(1, 1, false), load(1, 1, true), load(0, 0, false)]), "{seen:?}");
+    assert_eq!(tl.turns()[0].outcome, TurnOutcome::Done);
+    let stop = r.hooks().into_iter().find(|(e, _)| e == "Stop").unwrap().1;
+    assert_eq!(stop["background_tasks"][0]["status"], "running", "{stop}");
+    let subs = tl.subagents();
+    assert_eq!(subs.len(), 1);
+    let s = &subs[0];
+    assert_eq!((s.name.as_str(), s.background, s.state, s.steps), ("Run the full test suite", true, SubagentState::Done, 3));
+    assert_eq!(s.files, [r.cwd.join("TEST-REPORT.md")]);
+    assert_eq!(s.result.as_deref(), Some("All 212 tests passed. No flaky tests seen."));
+    let notification = r.records().into_iter().rev().find(|rec| rec["origin"]["kind"] == "task-notification").expect("task-notification");
+    assert!(notification.pointer("/message/content").and_then(Value::as_str).unwrap().starts_with("<task-notification>"));
+}
+
+#[test]
+fn codex_subagents_count_down_in_gilvts_timeline() {
+    let r = run(&Scenario::builtin("codex-subagents").unwrap(), Vec::new(), Opts::default());
+    let (seen, tl) = loads(&r);
+    assert!(in_order(&seen, &[load(2, 2, true), load(1, 1, true), load(0, 0, false)]), "{seen:?}");
+    let subs = tl.subagents();
+    let got: Vec<_> = subs.iter().map(|s| (s.name.as_str(), s.state)).collect();
+    assert_eq!(got, [("parser_survey", SubagentState::Done), ("lexer_fix", SubagentState::Done)]);
+    assert_eq!(subs[1].result.as_deref(), Some("Fixed the off-by-one in the lexer. Tests pass."));
+    assert_eq!(std::fs::read_to_string(r.cwd.join("src/lexer.rs")).unwrap(), "fn next_token() { /* fixed */ }\n");
+    assert_eq!(tl.turns()[0].outcome, TurnOutcome::Done);
+}
+
+#[test]
+fn esc_while_waiting_interrupts_the_foreground_subagents() {
+    let r = run(&Scenario::builtin("subagents-parallel").unwrap(), vec![Scripted::During(Key::Esc)], Opts::default());
+    let tl = r.timeline();
+    assert_eq!(tl.turns()[0].outcome, TurnOutcome::Interrupted);
+    let states: Vec<_> = tl.subagents().iter().map(|s| s.state).collect();
+    assert_eq!(states, [SubagentState::Interrupted, SubagentState::Interrupted]);
+    assert_eq!(tl.subagent_load(), load(0, 0, false));
 }

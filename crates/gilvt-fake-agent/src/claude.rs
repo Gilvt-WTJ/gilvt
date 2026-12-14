@@ -1,13 +1,14 @@
 //! Claude Code's formats: `~/.claude/projects/<encoded cwd>/<session>.jsonl` records and hook payloads,
 //! shaped after `gilvt-agent/tests/fixtures/claude` (recorded from Claude Code 2.1.2xx).
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
 use serde_json::{json, Map, Value as Json};
 
-use crate::clock::{anthropic_id, iso_utc, uuid_v4};
-use crate::recorder::{EndReason, Outcome, Output, Recorder, ToolRef};
+use crate::clock::{anthropic_id, iso_utc, random_bytes, uuid_v4};
+use crate::recorder::{EndReason, Outcome, Output, Recorder, SubRef, ToolRef};
 use crate::scenario::TodoItem;
 use crate::CLAUDE_VERSION;
 
@@ -43,6 +44,10 @@ pub struct ClaudeSession {
     /// Grows with every reply, like a real session's cached context.
     context: u64,
     todos: Json,
+    /// Subagents by agent id: the last record of each one's transcript (its `parentUuid` chain).
+    subagents: BTreeMap<String, Option<String>>,
+    /// Background subagents still running (`background_tasks` of Stop / SubagentStop).
+    background: Vec<SubRef>,
 }
 
 impl ClaudeSession {
@@ -63,6 +68,8 @@ impl ClaudeSession {
             last_reply: String::new(),
             context: 18_000,
             todos: json!([]),
+            subagents: BTreeMap::new(),
+            background: Vec::new(),
         }
     }
 
@@ -72,10 +79,26 @@ impl ClaudeSession {
 
     /// A record with the fields every transcript line has; `extra` is merged in.
     fn record(&mut self, t: SystemTime, kind: &str, extra: Json) -> String {
+        self.record_in(None, t, kind, extra)
+    }
+
+    /// [`Self::record`] in the main transcript (`sub: None`) or in a subagent's (`isSidechain`, `agentId`).
+    fn record_in(&mut self, sub: Option<&str>, t: SystemTime, kind: &str, extra: Json) -> String {
         let uuid = uuid_v4();
+        let parent = match sub {
+            Some(agent) => self.subagents.get(agent).cloned().flatten(),
+            None => self.parent.clone(),
+        };
         let mut r = Map::new();
-        r.insert("parentUuid".into(), self.parent.clone().map_or(Json::Null, Json::String));
-        r.insert("isSidechain".into(), false.into());
+        r.insert("parentUuid".into(), parent.map_or(Json::Null, Json::String));
+        r.insert("isSidechain".into(), sub.is_some().into());
+        if let Some(agent) = sub {
+            // Like the main transcript, only user records name the prompt.
+            if let Some(p) = self.prompt_id.as_ref().filter(|_| kind == "user") {
+                r.insert("promptId".into(), p.clone().into());
+            }
+            r.insert("agentId".into(), agent.into());
+        }
         r.insert("type".into(), kind.into());
         r.insert("uuid".into(), uuid.clone().into());
         r.insert("timestamp".into(), iso_utc(t).into());
@@ -88,9 +111,18 @@ impl ClaudeSession {
         if let Json::Object(extra) = extra {
             r.extend(extra);
         }
-        self.out.line(&Json::Object(r));
-        self.parent = Some(uuid.clone());
-        self.turn_messages += 1;
+        match sub {
+            Some(agent) => {
+                let path = subagent_path(self.out.path(), agent);
+                self.out.subagent_line(&path, agent, &Json::Object(r));
+                self.subagents.insert(agent.to_string(), Some(uuid.clone()));
+            }
+            None => {
+                self.out.line(&Json::Object(r));
+                self.parent = Some(uuid.clone());
+                self.turn_messages += 1;
+            }
+        }
         uuid
     }
 
@@ -104,16 +136,31 @@ impl ClaudeSession {
 
     /// An assistant message with one content block.
     fn assistant(&mut self, t: SystemTime, block: Json, stop_reason: &str) -> String {
-        self.context += 1_500;
+        self.assistant_in(None, t, block, stop_reason)
+    }
+
+    /// [`Self::assistant`] in the main transcript or a subagent's (with its own, smaller context).
+    fn assistant_in(&mut self, sub: Option<&SubRef>, t: SystemTime, block: Json, stop_reason: &str) -> String {
+        let cached = match sub {
+            Some(_) => 6_000,
+            None => {
+                self.context += 1_500;
+                self.context
+            }
+        };
         let usage = json!({
-            "input_tokens": 10, "cache_creation_input_tokens": 1_500, "cache_read_input_tokens": self.context,
+            "input_tokens": 10, "cache_creation_input_tokens": 1_500, "cache_read_input_tokens": cached,
             "output_tokens": 120, "service_tier": "standard",
         });
         let message = json!({
             "model": MODEL, "id": anthropic_id("msg_", 22), "type": "message", "role": "assistant",
             "content": [block], "stop_reason": stop_reason, "stop_sequence": null, "usage": usage,
         });
-        self.record(t, "assistant", json!({"message": message, "requestId": anthropic_id("req_", 22)}))
+        let mut extra = json!({"message": message, "requestId": anthropic_id("req_", 22)});
+        if let Some(sub) = sub {
+            extra["attributionAgent"] = sub.agent_type.clone().into();
+        }
+        self.record_in(sub.map(|s| s.agent_id.as_str()), t, "assistant", extra)
     }
 
     /// Hook payload fields every event has; `in_turn` adds the prompt id and permission mode.
@@ -142,6 +189,10 @@ impl ClaudeSession {
     }
 
     fn result_record(&mut self, t: SystemTime, call: &ToolRef, content: &str, is_error: bool, extra: Json) {
+        self.result_record_in(None, t, call, json!(content), is_error, extra);
+    }
+
+    fn result_record_in(&mut self, sub: Option<&str>, t: SystemTime, call: &ToolRef, content: Json, is_error: bool, extra: Json) {
         let mut block = json!({"tool_use_id": call.id, "type": "tool_result", "content": content});
         if is_error {
             block["is_error"] = true.into();
@@ -150,12 +201,49 @@ impl ClaudeSession {
         if let (Json::Object(r), Json::Object(extra)) = (&mut r, extra) {
             r.extend(extra);
         }
-        self.user_record(t, r);
+        match sub {
+            Some(agent) => {
+                self.record_in(Some(agent), t, "user", r);
+            }
+            None => {
+                self.user_record(t, r);
+            }
+        }
+    }
+
+    /// Hook fields naming the subagent a hook fires in.
+    fn sub_fields(sub: &SubRef, extra: Json) -> Json {
+        let mut v = json!({"agent_id": sub.agent_id, "agent_type": sub.agent_type});
+        if let (Json::Object(v), Json::Object(extra)) = (&mut v, extra) {
+            v.extend(extra);
+        }
+        v
+    }
+
+    /// `background_tasks` of Stop / SubagentStop: the background subagents still running.
+    fn background_tasks(&self) -> Json {
+        let tasks: Vec<Json> = self
+            .background
+            .iter()
+            .map(|s| json!({"id": s.agent_id, "type": "subagent", "status": "running", "description": s.description, "agent_type": s.agent_type}))
+            .collect();
+        Json::Array(tasks)
     }
 
     fn duration_ms(t: SystemTime, since: SystemTime) -> u64 {
         t.duration_since(since).map_or(0, |d| d.as_millis() as u64)
     }
+}
+
+/// `<session>/subagents/agent-<agent_id>.jsonl` next to the transcript `<session>.jsonl`.
+pub fn subagent_path(transcript: &Path, agent_id: &str) -> PathBuf {
+    transcript.with_extension("").join("subagents").join(format!("agent-{agent_id}.jsonl"))
+}
+
+/// A Claude Code agent id: `a` and 16 hex digits.
+fn agent_id() -> String {
+    let hex: String = random_bytes(8).iter().map(|b| format!("{b:02x}")).collect();
+    format!("a{hex}")
 }
 
 /// `/private/tmp/claude-<uid>/<encoded cwd>/<session>/scratchpad`, as the interactive CLI names it in every
@@ -323,7 +411,7 @@ impl Recorder for ClaudeSession {
     fn turn_end(&mut self, t: SystemTime) {
         let extra = json!({
             "stop_hook_active": false, "last_assistant_message": self.last_reply,
-            "background_tasks": [], "session_crons": [],
+            "background_tasks": self.background_tasks(), "session_crons": [],
         });
         self.hook("Stop", None, true, extra);
         self.turn_duration(t);
@@ -340,6 +428,100 @@ impl Recorder for ClaudeSession {
     fn resume_hint(&self) -> String {
         format!("Resume this session with:\nclaude --resume {}", self.session_id)
     }
+
+    fn subagent_start(&mut self, t: SystemTime, description: &str, agent_type: &str, background: bool) -> SubRef {
+        let mut input = json!({"description": description, "subagent_type": agent_type, "prompt": description});
+        if background {
+            input["run_in_background"] = true.into();
+        }
+        let call = self.tool_start(t, "Agent", &input);
+        let sub = SubRef { agent_id: agent_id(), call, background, agent_type: agent_type.to_string(), description: description.to_string() };
+        let path = subagent_path(self.out.path(), &sub.agent_id);
+        if let Some(dir) = path.parent() {
+            let _ = std::fs::create_dir_all(dir);
+        }
+        let meta = json!({"agentType": agent_type, "description": description, "toolUseId": sub.call.id, "spawnDepth": 1});
+        let _ = std::fs::write(path.with_extension("meta.json"), meta.to_string());
+        self.subagents.insert(sub.agent_id.clone(), None);
+        self.hook("SubagentStart", Some(agent_type), false, json!({"agent_id": sub.agent_id, "agent_type": agent_type}));
+        self.record_in(Some(&sub.agent_id), t, "user", json!({"message": {"role": "user", "content": description}}));
+        if background {
+            let output_file = Path::new(&scratchpad_dir(&self.cwd, &self.session_id)).with_file_name("tasks").join(format!("{}.output", sub.agent_id));
+            let result = json!({
+                "isAsync": true, "status": "async_launched", "agentId": sub.agent_id, "description": description,
+                "resolvedModel": MODEL, "prompt": description, "outputFile": output_file, "canReadOutputFile": true,
+            });
+            let text = format!(
+                "Async agent launched successfully. (This tool result is internal metadata — never quote or paste any part of it, including the agentId below, into a user-facing reply.)\nagentId: {} (internal ID - do not mention)",
+                sub.agent_id
+            );
+            let extra = json!({"tool_name": "Agent", "tool_input": input, "tool_response": result, "tool_use_id": sub.call.id, "duration_ms": 0});
+            self.hook("PostToolUse", Some("Agent"), true, extra);
+            self.result_record_in(None, t, &sub.call, json!([{"type": "text", "text": text}]), false, json!({"toolUseResult": result}));
+            self.background.push(sub.clone());
+        }
+        sub
+    }
+
+    fn subagent_tool_start(&mut self, t: SystemTime, sub: &SubRef, tool: &str, input: &Json) -> ToolRef {
+        let id = anthropic_id("toolu_", 22);
+        let block = json!({"type": "tool_use", "id": id, "name": tool, "input": input, "caller": {"type": "direct"}});
+        let record_uuid = self.assistant_in(Some(sub), t, block, "tool_use");
+        let extra = Self::sub_fields(sub, json!({"tool_name": tool, "tool_input": input, "tool_use_id": id}));
+        self.hook("PreToolUse", Some(tool), true, extra);
+        ToolRef { id, tool: tool.to_string(), input: input.clone(), started: t, record_uuid }
+    }
+
+    fn subagent_tool_end(&mut self, t: SystemTime, sub: &SubRef, call: &ToolRef, output: &str) {
+        let result = tool_use_result(&call.tool, &call.input, output);
+        let extra = json!({
+            "tool_name": call.tool, "tool_input": call.input, "tool_response": result, "tool_use_id": call.id,
+            "duration_ms": Self::duration_ms(t, call.started),
+        });
+        self.hook("PostToolUse", Some(&call.tool), true, Self::sub_fields(sub, extra));
+        self.result_record_in(Some(&sub.agent_id), t, call, json!(output), false, json!({"toolUseResult": result}));
+    }
+
+    fn subagent_end(&mut self, t: SystemTime, sub: &SubRef, result: &str) {
+        self.assistant_in(Some(sub), t, json!({"type": "text", "text": result}), "end_turn");
+        self.background.retain(|s| s.agent_id != sub.agent_id);
+        let extra = json!({
+            "stop_hook_active": false, "agent_transcript_path": subagent_path(self.out.path(), &sub.agent_id),
+            "last_assistant_message": result, "background_tasks": self.background_tasks(), "session_crons": [],
+        });
+        self.hook("SubagentStop", None, true, Self::sub_fields(sub, extra));
+        let duration_ms = Self::duration_ms(t, sub.call.started);
+        if sub.background {
+            let notification = format!(
+                "<task-notification>\n<task-id>{id}</task-id>\n<tool-use-id>{tool}</tool-use-id>\n<status>completed</status>\n<summary>Agent \"{desc}\" finished</summary>\n<result>{result}</result>\n<usage><tool_uses>0</tool_uses><duration_ms>{duration_ms}</duration_ms></usage>\n</task-notification>",
+                id = sub.agent_id, tool = sub.call.id, desc = sub.description,
+            );
+            let record = json!({
+                "message": {"role": "user", "content": notification}, "permissionMode": "default",
+                "origin": {"kind": "task-notification"}, "promptSource": "sdk",
+            });
+            self.user_record(t, record);
+            return;
+        }
+        let content = json!([{"type": "text", "text": result}]);
+        let response = json!({
+            "status": "completed", "prompt": sub.description, "agentId": sub.agent_id, "content": content,
+            "totalDurationMs": duration_ms, "totalTokens": 7_500, "totalToolUseCount": 0,
+        });
+        let extra = json!({"tool_name": sub.call.tool, "tool_input": sub.call.input, "tool_response": response, "tool_use_id": sub.call.id, "duration_ms": duration_ms});
+        self.hook("PostToolUse", Some(&sub.call.tool), true, extra);
+        self.result_record_in(None, t, &sub.call, content, false, json!({"toolUseResult": response}));
+    }
+
+    fn subagent_interrupted(&mut self, t: SystemTime, sub: &SubRef) {
+        self.tool_end(t, &sub.call, Outcome::Interrupted);
+    }
+
+    fn subagent_wait(&mut self, _t: SystemTime, _subs: &[SubRef]) -> Option<ToolRef> {
+        None
+    }
+
+    fn subagent_wait_end(&mut self, _t: SystemTime, _call: &ToolRef, _interrupted: bool) {}
 }
 
 impl ClaudeSession {

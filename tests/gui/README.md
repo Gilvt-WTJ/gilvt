@@ -349,7 +349,7 @@ fake agent 来自 `scripts/build-remote.sh --platform darwin-aarch64 --fake`（`
 并列在用例头的 `scenarios:` 里（selftest 检查）。
 
 剧本的步骤：`prompt`、`tool`、`approve`、`ask`、`todo`、`reply`、`thinking`（思考块：Claude 的 `thinking` 记录 / Codex 的
-`reasoning`，`ms` 是思考用时，时间线上是「思考 · Ns」一行）、`sleep`、`api_error`、`idle`、`exit`，见 `src/scenario.rs`。
+`reasoning`，`ms` 是思考用时，时间线上是「思考 · Ns」一行）、`sleep`、`api_error`、`idle`、`exit`、`subagent`（`{ description, type, background, steps = [{ tool, input, result, writes }], result, ms }`：Claude 写 `Agent` 调用、`subagents/agent-<id>.jsonl` 与 meta.json、SubagentStart/Stop，后台的以 task-notification 结束；Codex 写 `spawn_agent`、`wait` 与 SubAgentActivity。步骤均匀分布在 `ms` 内；连续的 subagent 并行，下一个非 subagent 步骤先等前台的回来），见 `src/scenario.rs`。
 
 H / I 节用到的剧本：`timeline`、`timeline-codex`（时间线各种行；`timeline` 以一个思考块开头）、`long-tool`（30 秒的命令）、`three-turns`、`lite-mixed`、
 `todo-states`，以及给 `seed` 用的 `hist-claude`、`hist-codex`（两轮、已结束）；清理向导的用例（I32、I33）还用 `seed think-long` 造「空会话」（1 轮、没有工具调用）。
