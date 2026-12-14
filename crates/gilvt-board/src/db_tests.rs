@@ -90,3 +90,30 @@ fn open_existing_read_only_reads_existing_board() {
     let board = Board::open_existing_read_only(&path).unwrap().expect("board exists");
     assert!(board.data_version().is_ok());
 }
+
+#[test]
+fn concurrent_first_open_all_succeed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    let barrier = std::sync::Arc::new(std::sync::Barrier::new(4));
+    let handles: Vec<_> = (0..4)
+        .map(|_| {
+            let (path, barrier) = (path.clone(), barrier.clone());
+            std::thread::spawn(move || {
+                barrier.wait();
+                Board::open(&path).map(|(b, _)| b.access())
+            })
+        })
+        .collect();
+    for h in handles {
+        assert_eq!(h.join().unwrap().unwrap(), Access::ReadWrite);
+    }
+}
+
+#[test]
+fn foreign_keys_are_enforced() {
+    let dir = tempfile::tempdir().unwrap();
+    let (board, _) = Board::open(&db_path(&dir)).unwrap();
+    let on: i64 = board.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
+    assert_eq!(on, 1);
+}

@@ -97,6 +97,7 @@ impl From<rusqlite::Error> for OpenError {
 fn open_and_migrate(path: &Path) -> Result<Board, OpenError> {
     let mut conn = Connection::open(path)?;
     conn.busy_timeout(std::time::Duration::from_millis(2000))?;
+    conn.pragma_update(None, "foreign_keys", true)?;
     // The first statement that reads the file is where a non-database surfaces.
     conn.query_row("PRAGMA journal_mode=WAL", [], |r| r.get::<_, String>(0))?;
     let check: String = conn.query_row("PRAGMA quick_check", [], |r| r.get(0))?;
@@ -133,8 +134,14 @@ fn migrate(conn: &mut Connection) -> Result<Access, rusqlite::Error> {
         return Ok(Access::ReadOnlyNewer);
     }
     if version < 1 {
-        let tx = conn.transaction()?;
-        tx.execute_batch(V1)?;
+        // Take the write lock first and re-check: another process may have created the schema since the read above.
+        let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+        if stored_version(&tx)? > SCHEMA_VERSION {
+            return Ok(Access::ReadOnlyNewer);
+        }
+        if stored_version(&tx)? < 1 {
+            tx.execute_batch(V1)?;
+        }
         tx.commit()?;
     }
     Ok(Access::ReadWrite)
@@ -188,7 +195,12 @@ fn move_aside(path: &Path) -> Result<PathBuf, BoardError> {
     let mut name = path.file_name().map(|n| n.to_os_string()).unwrap_or_default();
     name.push(format!(".bad-{}", local_stamp()));
     let moved_to = path.with_file_name(name);
-    std::fs::rename(path, &moved_to)?;
+    match std::fs::rename(path, &moved_to) {
+        Ok(()) => {}
+        // Another opener already moved the corrupt file aside; just reopen.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e.into()),
+    }
     for ext in ["-wal", "-shm"] {
         let mut side = path.as_os_str().to_os_string();
         side.push(ext);
