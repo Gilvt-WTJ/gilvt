@@ -169,7 +169,9 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         self.io.write(&tui::welcome(self.s.agent, &self.s.cwd));
         self.set_title(None);
         let now = self.io.now();
-        self.rec.session_start(now, self.s.resumed);
+        if let Some(context) = self.rec.session_start(now, self.s.resumed) {
+            self.io.write(&tui::session_start_context(&context));
+        }
         let steps = std::mem::take(&mut self.steps);
         let mut skipping = false;
         for (i, step) in steps.iter().enumerate() {
@@ -372,9 +374,9 @@ impl<R: Recorder, I: Io> Engine<R, I> {
             self.rec.tool_end(now, r, Outcome::Interrupted);
             return self.interrupt(true);
         }
-        let result = self.fill(&call.result);
+        let (result, exit_code) = if call.exec { self.exec(call) } else { (self.fill(&call.result), call.exit_code) };
         let now = self.io.now();
-        match call.exit_code.filter(|c| *c != 0) {
+        match exit_code.filter(|c| *c != 0) {
             Some(exit) => {
                 self.rec.tool_end(now, r, Outcome::Failed { exit, output: &result });
                 self.io.write(&tui::result_line(&format!("Error: Exit code {exit}\n{result}")));
@@ -385,6 +387,43 @@ impl<R: Recorder, I: Io> Engine<R, I> {
             }
         }
         Flow::Go
+    }
+
+    /// An `exec` step: runs `input.command` with `/bin/sh -c` in the session's cwd, environment inherited.
+    /// Returns its trimmed stdout (plus stderr when it failed) and exit code.
+    fn exec(&self, call: &ToolCall) -> (String, Option<i32>) {
+        let input = self.fill_json(&call.input);
+        let command = input.get("command").and_then(Json::as_str).unwrap_or_default().to_string();
+        let stdin = call.stdin.as_deref().map(|s| self.fill(s));
+        let mut cmd = std::process::Command::new("/bin/sh");
+        cmd.arg("-c").arg(&command).current_dir(&self.s.cwd);
+        cmd.stdin(if stdin.is_some() { std::process::Stdio::piped() } else { std::process::Stdio::null() });
+        cmd.stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::piped());
+        let child = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => return (format!("cannot run `{command}`: {e}"), Some(127)),
+        };
+        let mut child = child;
+        if let (Some(text), Some(mut pipe)) = (stdin, child.stdin.take()) {
+            let _ = std::io::Write::write_all(&mut pipe, text.as_bytes());
+        }
+        match child.wait_with_output() {
+            Ok(out) => {
+                let code = out.status.code().unwrap_or(1);
+                let mut text = String::from_utf8_lossy(&out.stdout).trim().to_string();
+                if code != 0 {
+                    let err = String::from_utf8_lossy(&out.stderr).trim().to_string();
+                    if !err.is_empty() {
+                        if !text.is_empty() {
+                            text.push('\n');
+                        }
+                        text.push_str(&err);
+                    }
+                }
+                (text, Some(code))
+            }
+            Err(e) => (format!("cannot run `{command}`: {e}"), Some(1)),
+        }
     }
 
     fn approve(&mut self, call: &ToolCall, on_no: OnNo) -> Flow {
@@ -676,9 +715,9 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         code
     }
 
-    /// `{prompt}`, `{answer}`, `{cwd}` replaced.
+    /// `{prompt}`, `{answer}`, `{cwd}`, `{card}` (the id in a `继续看板 #<id>` prompt) replaced.
     fn fill(&self, s: &str) -> String {
-        s.replace("{prompt}", &self.turn_prompt).replace("{answer}", &self.answer).replace("{cwd}", &self.s.cwd.display().to_string())
+        s.replace("{prompt}", &self.turn_prompt).replace("{answer}", &self.answer).replace("{cwd}", &self.s.cwd.display().to_string()).replace("{card}", &crate::scenario::board_card(&self.turn_prompt))
     }
 
     fn fill_json(&self, v: &Json) -> Json {

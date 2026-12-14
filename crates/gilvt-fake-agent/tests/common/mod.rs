@@ -50,6 +50,8 @@ pub struct Setup {
     pub home: PathBuf,
     pub cwd: PathBuf,
     pub hooks_file: PathBuf,
+    /// What every hook command also prints on stdout (a `hookSpecificOutput` JSON, say).
+    pub hook_stdout: Option<String>,
 }
 
 impl Setup {
@@ -59,13 +61,14 @@ impl Setup {
         let (home, cwd) = (root.join("home"), root.join("proj"));
         std::fs::create_dir_all(&home).unwrap();
         std::fs::create_dir_all(&cwd).unwrap();
-        Setup { dir, home, cwd, hooks_file: root.join("hooks.jsonl") }
+        Setup { dir, home, cwd, hooks_file: root.join("hooks.jsonl"), hook_stdout: None }
     }
 
     /// The command every hook runs: append the payload (one JSON line) to `hooks_file`.
     pub fn capture_command(&self) -> String {
         let f = self.hooks_file.display();
-        format!("cat >> '{f}'; echo >> '{f}'")
+        let print = self.hook_stdout.as_ref().map(|t| format!("; printf '%s' '{}'", t.replace('\'', "'\\''"))).unwrap_or_default();
+        format!("cat >> '{f}'; echo >> '{f}'{print}")
     }
 
     /// A `--settings` file shaped like gilvt's (`{"hooks": {<Event>: [{"matcher": "*"?, "hooks": [...]}]}}`).
@@ -142,7 +145,7 @@ pub fn run_in(setup: Setup, scenario: &Scenario, keys: Vec<Scripted>, opts: Opts
             finish(Engine::new(rec, io, steps, settings), id, path)
         }
     };
-    let Setup { dir, home, cwd, hooks_file } = setup;
+    let Setup { dir, home, cwd, hooks_file, .. } = setup;
     Run { dir, home, cwd, agent, session_id, transcript, hooks_file, trace, screen, code }
 }
 

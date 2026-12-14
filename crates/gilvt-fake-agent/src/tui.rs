@@ -46,6 +46,12 @@ pub fn result_line(text: &str) -> String {
     format!("  ⎿  {}{more}\n", first_line(first, 80))
 }
 
+/// `  ⎿ SessionStart 注入：<first line of the injected context>`
+pub fn session_start_context(context: &str) -> String {
+    let first = context.lines().find(|l| !l.trim().is_empty()).unwrap_or("").trim();
+    format!("  ⎿ SessionStart 注入：{}\n", first_line(first, 100))
+}
+
 pub fn reply(text: &str) -> String {
     let mut out = String::new();
     for (i, line) in text.lines().enumerate() {

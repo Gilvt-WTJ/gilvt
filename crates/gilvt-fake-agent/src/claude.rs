@@ -183,9 +183,9 @@ impl ClaudeSession {
         Json::Object(p)
     }
 
-    fn hook(&mut self, event: &str, subject: Option<&str>, in_turn: bool, extra: Json) {
+    fn hook(&mut self, event: &str, subject: Option<&str>, in_turn: bool, extra: Json) -> Vec<String> {
         let payload = self.payload(event, in_turn, extra);
-        self.out.hook(event, subject, payload);
+        self.out.hook(event, subject, payload)
     }
 
     fn result_record(&mut self, t: SystemTime, call: &ToolRef, content: &str, is_error: bool, extra: Json) {
@@ -282,9 +282,17 @@ impl Recorder for ClaudeSession {
         &mut self.out
     }
 
-    fn session_start(&mut self, _t: SystemTime, resumed: bool) {
+    fn session_start(&mut self, t: SystemTime, resumed: bool) -> Option<String> {
         let source = if resumed { "resume" } else { "startup" };
-        self.hook("SessionStart", Some(source), false, json!({"source": source, "model": MODEL}));
+        let outputs = self.hook("SessionStart", Some(source), false, json!({"source": source, "model": MODEL}));
+        let context = crate::recorder::additional_context(&outputs)?;
+        // What Claude Code writes for a SessionStart hook's additionalContext: an attachment record.
+        let attachment = json!({
+            "type": "hook_additional_context", "content": [context], "hookName": format!("SessionStart:{source}"),
+            "toolUseID": anthropic_id("toolu_", 22), "hookEvent": "SessionStart",
+        });
+        self.record(t, "attachment", json!({"attachment": attachment}));
+        Some(context)
     }
 
     fn prompt(&mut self, t: SystemTime, text: &str) {

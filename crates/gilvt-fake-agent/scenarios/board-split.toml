@@ -1,0 +1,28 @@
+description = "Project board: the agent splits a task into three changes with `gilvt board`, starts the first and finishes it. The Bash steps really run (exec) in the pane's cwd with its environment."
+
+[[step]]
+prompt = "Plan the board demo"
+
+[[step]]
+tool = "Bash"
+input = { command = "id=$(gilvt board add --task \"Board demo\" | sed -n 's/.*#\\([0-9][0-9]*\\).*/\\1/p' | head -1) && printf 'Data model\\nCLI\\nUI\\n' | gilvt board add --under \"$id\" -", description = "Create the task and its changes" }
+exec = true
+ms = 300
+
+[[step]]
+tool = "Bash"
+input = { command = "id=$(gilvt board next | sed -n 's/^[^#]*#\\([0-9][0-9]*\\).*/\\1/p' | head -1) && gilvt board start \"$id\"", description = "Start the first change" }
+exec = true
+ms = 300
+
+[[step]]
+tool = "Bash"
+input = { command = "id=$(gilvt board list | sed -n 's/^.*进行中 *#\\([0-9][0-9]*\\).*/\\1/p' | head -1) && gilvt board done \"$id\" --note \"Data model done\"", description = "Finish the first change" }
+exec = true
+ms = 300
+
+[[step]]
+reply = "Split the board demo into three changes and finished the first."
+
+[[step]]
+idle = true

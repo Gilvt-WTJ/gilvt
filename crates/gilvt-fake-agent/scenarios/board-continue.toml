@@ -1,0 +1,22 @@
+description = "Project board: a pane started from a card (「新建 Agent 开始做」, prompt `继续看板 #<id>「…」`) reads the card and starts it. {card} is the id in that prompt. The Bash steps really run (exec)."
+
+[[step]]
+prompt = "继续看板 #{card}"
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board show {card}", description = "Read the card" }
+exec = true
+ms = 200
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board start {card}", description = "Start the card" }
+exec = true
+ms = 200
+
+[[step]]
+reply = "Started board card #{card}."
+
+[[step]]
+idle = true

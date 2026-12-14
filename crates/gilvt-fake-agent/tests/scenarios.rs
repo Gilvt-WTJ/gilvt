@@ -220,7 +220,7 @@ fn esc_while_a_tool_runs_interrupts() {
 fn resuming_appends_to_the_same_transcript() {
     let first = run(&builtin("default"), vec![], Opts { prompt: Some("one".into()), ..Opts::default() });
     let before = first.records().len();
-    let setup = common::Setup { dir: first.dir, home: first.home, cwd: first.cwd, hooks_file: first.hooks_file };
+    let setup = common::Setup { dir: first.dir, home: first.home, cwd: first.cwd, hooks_file: first.hooks_file, hook_stdout: None };
     let again = common::run_in(setup, &builtin("default"), vec![], Opts { prompt: Some("two".into()), resume: Some(first.session_id.clone()) });
     assert_eq!(again.transcript, first.transcript);
     let records = again.records();
@@ -238,6 +238,8 @@ fn every_builtin_is_covered() {
     let mut covered = vec!["default", "ask-question", "approve-bash", "edit-files", "todo", "api-error", "lite", "codex-basic", "codex-approve"];
     // tests/gui_scenarios.rs: the GUI acceptance cases' scenarios.
     covered.extend(["timeline", "timeline-live", "timeline-codex", "long-tool", "three-turns", "lite-mixed", "todo-states", "hist-claude", "hist-codex", "think-long", "long-title", "monitor-slow", "monitor-slow-en", "remote-approval", "hidden-cursor"]);
+    // tests/gui_scenarios.rs: the project board scenarios (exec steps).
+    covered.extend(["board-split", "board-continue"]);
     // tests/gui_scenarios.rs: the artifacts tab's scenarios (the tools write real files).
     covered.extend(["artifacts-basic", "artifacts-turns", "artifacts-followups", "artifacts-many", "artifacts-running"]);
     // tests/formats.rs: the subagent scenarios, replayed into gilvt's timeline.

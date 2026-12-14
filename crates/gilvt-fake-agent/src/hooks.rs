@@ -86,16 +86,21 @@ impl Hooks {
         self.handlers.iter().filter(|h| h.event == event && matches(h.matcher.as_deref(), subject)).map(|h| h.command.as_str()).collect()
     }
 
-    /// Runs every command for `event`, one after the other, each with `payload` on stdin.
-    pub fn run(&self, event: &str, subject: Option<&str>, payload: &Json) {
+    /// Runs every command for `event`, one after the other, each with `payload` on stdin. Returns what the
+    /// commands that finished in time printed on stdout (one string per command, empty ones left out).
+    pub fn run(&self, event: &str, subject: Option<&str>, payload: &Json) -> Vec<String> {
         let text = serde_json::to_string(payload).expect("json");
+        let mut outputs = Vec::new();
         for command in self.commands(event, subject) {
             let mut cmd = Command::new("/bin/sh");
-            cmd.arg("-c").arg(command).stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+            cmd.arg("-c").arg(command).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null());
             cmd.envs(self.env.iter().map(|(k, v)| (k, v)));
             let Ok(child) = cmd.spawn() else { continue };
-            feed_and_wait(child, text.clone().into_bytes());
+            if let Some(out) = feed_and_wait(child, text.clone().into_bytes()).filter(|o| !o.trim().is_empty()) {
+                outputs.push(out);
+            }
         }
+        outputs
     }
 
     /// Codex `notify`: the program runs with the payload JSON as its last argument.
@@ -104,7 +109,7 @@ impl Hooks {
         let mut cmd = Command::new(program);
         cmd.args(args).arg(payload.to_string()).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
         if let Ok(child) = cmd.spawn() {
-            feed_and_wait(child, Vec::new());
+            let _ = feed_and_wait(child, Vec::new());
         }
     }
 }
@@ -118,23 +123,38 @@ fn matches(matcher: Option<&str>, subject: Option<&str>) -> bool {
 }
 
 /// Writes `input` to the child's stdin (from a thread: the command may never read it) and waits up to
-/// [`HOOK_TIMEOUT`]; a child still running then is reaped in the background.
-fn feed_and_wait(mut child: std::process::Child, input: Vec<u8>) {
+/// [`HOOK_TIMEOUT`]; a child still running then is reaped in the background. Returns its stdout when it
+/// finished in time (a piped stdout is drained from a thread, so a slow command never blocks past the timeout).
+fn feed_and_wait(mut child: std::process::Child, input: Vec<u8>) -> Option<String> {
     if let Some(mut stdin) = child.stdin.take() {
         std::thread::spawn(move || {
             let _ = stdin.write_all(&input);
         });
     }
+    let reader = child.stdout.take().map(|mut out| {
+        let (tx, rx) = std::sync::mpsc::channel();
+        std::thread::spawn(move || {
+            let mut text = String::new();
+            let _ = std::io::Read::read_to_string(&mut out, &mut text);
+            let _ = tx.send(text);
+        });
+        rx
+    });
     let deadline = Instant::now() + HOOK_TIMEOUT;
     while Instant::now() < deadline {
         match child.try_wait() {
-            Ok(Some(_)) | Err(_) => return,
+            Ok(Some(_)) => {
+                // The pipe closes with the child (unless it left a background process holding it).
+                return reader.and_then(|rx| rx.recv_timeout(Duration::from_millis(200)).ok());
+            }
+            Err(_) => return None,
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),
         }
     }
     std::thread::spawn(move || {
         let _ = child.wait();
     });
+    None
 }
 
 /// `-c` flags merged into one table, parsed like Codex: `key=<TOML value>` (dotted keys nest), a value

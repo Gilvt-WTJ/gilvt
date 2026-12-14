@@ -86,9 +86,9 @@ impl CodexSession {
         Json::Object(p)
     }
 
-    fn hook(&mut self, event: &str, subject: Option<&str>, extra: Json) {
+    fn hook(&mut self, event: &str, subject: Option<&str>, extra: Json) -> Vec<String> {
         let payload = self.payload(event, extra);
-        self.out.hook(event, subject, payload);
+        self.out.hook(event, subject, payload)
     }
 
     /// Start, end and duration fields of the current turn's final event.
@@ -143,7 +143,7 @@ impl Recorder for CodexSession {
         &mut self.out
     }
 
-    fn session_start(&mut self, t: SystemTime, resumed: bool) {
+    fn session_start(&mut self, t: SystemTime, resumed: bool) -> Option<String> {
         if !self.existing {
             let meta = json!({
                 "session_id": self.session_id, "id": self.session_id, "timestamp": iso_utc(t),
@@ -153,7 +153,12 @@ impl Recorder for CodexSession {
             self.line(t, "session_meta", meta);
         }
         let source = if resumed { "resume" } else { "startup" };
-        self.hook("SessionStart", Some(source), json!({"source": source}));
+        let outputs = self.hook("SessionStart", Some(source), json!({"source": source}));
+        let context = crate::recorder::additional_context(&outputs)?;
+        // Codex adds a hook's additionalContext to the conversation as a developer message.
+        let message = json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": context}]});
+        self.line(t, "response_item", message);
+        Some(context)
     }
 
     fn prompt(&mut self, t: SystemTime, text: &str) {

@@ -85,15 +85,17 @@ impl Output {
         }
     }
 
-    /// Fires `event` (nothing in lite mode). `subject` is what hook matchers test.
-    pub fn hook(&mut self, event: &str, subject: Option<&str>, payload: Json) {
+    /// Fires `event` (nothing in lite mode). `subject` is what hook matchers test. Returns what the hook
+    /// commands printed on stdout.
+    pub fn hook(&mut self, event: &str, subject: Option<&str>, payload: Json) -> Vec<String> {
         if self.lite {
-            return;
+            return Vec::new();
         }
-        self.hooks.run(event, subject, &payload);
+        let outputs = self.hooks.run(event, subject, &payload);
         if let Some(t) = self.trace.as_mut() {
             t.push(Trace::Hook { event: event.to_string(), payload });
         }
+        outputs
     }
 
     /// Codex `notify` (nothing in lite mode).
@@ -157,8 +159,9 @@ pub enum EndReason {
 pub trait Recorder {
     fn session_id(&self) -> &str;
     fn out(&mut self) -> &mut Output;
-    /// SessionStart (`resumed`: `--resume` / `resume`).
-    fn session_start(&mut self, t: SystemTime, resumed: bool);
+    /// SessionStart (`resumed`: `--resume` / `resume`). Returns the context the hooks injected
+    /// (`hookSpecificOutput.additionalContext`), already recorded in the transcript.
+    fn session_start(&mut self, t: SystemTime, resumed: bool) -> Option<String>;
     /// A new turn.
     fn prompt(&mut self, t: SystemTime, text: &str);
     /// The model calls a tool (PreToolUse).
@@ -196,4 +199,13 @@ pub trait Recorder {
     fn subagent_wait_end(&mut self, t: SystemTime, call: &ToolRef, interrupted: bool);
     /// What the CLI prints on exit to say how to resume.
     fn resume_hint(&self) -> String;
+}
+
+/// The `additionalContext` of the first hook output that is JSON with `hookSpecificOutput.additionalContext`.
+pub fn additional_context(outputs: &[String]) -> Option<String> {
+    outputs.iter().find_map(|o| {
+        let v: Json = serde_json::from_str(o.trim()).ok()?;
+        let c = v.get("hookSpecificOutput")?.get("additionalContext")?.as_str()?;
+        (!c.trim().is_empty()).then(|| c.to_string())
+    })
 }

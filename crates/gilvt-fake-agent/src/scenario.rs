@@ -14,9 +14,11 @@ pub const ENV_SCENARIO: &str = "GILVT_FAKE_SCENARIO";
 pub const ENV_SCENARIOS_DIR: &str = "GILVT_FAKE_SCENARIOS_DIR";
 /// Prompt prefix that names a scenario instead of being a prompt.
 pub const SCENARIO_PREFIX: &str = "@scenario:";
+/// A prompt starting like this (the board's 「新建 Agent 开始做」) runs the built-in `board-continue`.
+pub const BOARD_PROMPT_PREFIX: &str = "继续看板 #";
 
 /// The built-in scenarios (`crates/gilvt-fake-agent/scenarios/*.toml`), by name.
-pub const BUILTIN: [(&str, &str); 32] = [
+pub const BUILTIN: [(&str, &str); 34] = [
     ("default", include_str!("../scenarios/default.toml")),
     ("ask-question", include_str!("../scenarios/ask-question.toml")),
     ("approve-bash", include_str!("../scenarios/approve-bash.toml")),
@@ -58,6 +60,9 @@ pub const BUILTIN: [(&str, &str); 32] = [
     ("subagents-parallel", include_str!("../scenarios/subagents-parallel.toml")),
     ("subagents-background", include_str!("../scenarios/subagents-background.toml")),
     ("codex-subagents", include_str!("../scenarios/codex-subagents.toml")),
+    // GUI acceptance cases AK (project board): Bash steps really run `gilvt board …`.
+    ("board-split", include_str!("../scenarios/board-split.toml")),
+    ("board-continue", include_str!("../scenarios/board-continue.toml")),
 ];
 
 #[derive(Clone, Debug, PartialEq)]
@@ -89,6 +94,11 @@ pub struct ToolCall {
     pub exit_code: Option<i32>,
     /// File effects applied when the call starts: `(path, content)`, `{cwd}` not yet replaced.
     pub writes: Vec<(String, String)>,
+    /// `exec = true`: really run `input.command` with `/bin/sh -c` in the session's cwd (environment
+    /// inherited); its stdout is the result and a non-zero exit fails the call. `result` is ignored.
+    pub exec: bool,
+    /// Fed to an `exec` command's stdin.
+    pub stdin: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -164,7 +174,7 @@ const SUBAGENT_STEP_KEYS: [&str; 4] = ["tool", "input", "result", "writes"];
 /// Keys a step of `kind` may have besides the kind key itself.
 fn extra_keys(kind: &str) -> &'static [&'static str] {
     match kind {
-        "tool" => &["input", "result", "ms", "exit_code", "writes"],
+        "tool" => &["input", "result", "ms", "exit_code", "writes", "exec", "stdin"],
         "approve" => &["on_yes", "on_no", "result", "ms", "exit_code", "writes"],
         "ask" => &["options", "header"],
         "thinking" => &["ms"],
@@ -328,7 +338,22 @@ fn tool_call(tool: String, input: Option<&Value>, t: &toml::Table) -> Result<Too
         Some(Value::Array(a)) => a.iter().map(write_entry).collect::<Result<_, _>>()?,
         Some(_) => return Err("writes must be an array of { path = \"…\", content = \"…\" }".into()),
     };
-    Ok(ToolCall { tool, input, result, ms, exit_code, writes })
+    let exec = match t.get("exec") {
+        None => false,
+        Some(Value::Boolean(b)) => *b,
+        Some(_) => return Err("exec must be true or false".into()),
+    };
+    let stdin = t.get("stdin").map(|v| string(v, "stdin")).transpose()?;
+    if exec && tool != "Bash" {
+        return Err("exec = true is for Bash steps".into());
+    }
+    if exec && input.get("command").and_then(Json::as_str).is_none() {
+        return Err("an exec step needs input.command".into());
+    }
+    if stdin.is_some() && !exec {
+        return Err("stdin needs exec = true".into());
+    }
+    Ok(ToolCall { tool, input, result, ms, exit_code, writes, exec, stdin })
 }
 
 fn subagent(v: &Value) -> Result<Subagent, String> {
@@ -449,7 +474,14 @@ pub fn select(env_path: Option<&str>, prompt: Option<&str>, dir: &Path) -> Resul
         let scenario = Scenario::builtin(name).ok_or_else(|| format!("no scenario `{name}` ({} or built-in)", file.display()))?;
         return Ok((scenario, rest));
     }
-    Ok((Scenario::builtin("default").expect("built-in default"), prompt.map(str::to_string)))
+    let name = if prompt.is_some_and(|p| p.trim_start().starts_with(BOARD_PROMPT_PREFIX)) { "board-continue" } else { "default" };
+    Ok((Scenario::builtin(name).expect("built-in scenario"), prompt.map(str::to_string)))
+}
+
+/// The card id in a board prompt (`继续看板 #6「…」` → `6`); empty when the prompt is not one.
+pub fn board_card(prompt: &str) -> String {
+    let Some(rest) = prompt.trim_start().strip_prefix(BOARD_PROMPT_PREFIX) else { return String::new() };
+    rest.chars().take_while(char::is_ascii_digit).collect()
 }
 
 fn load(path: &Path) -> Result<Scenario, String> {
@@ -518,7 +550,7 @@ exit = 0
         assert_eq!((s.agent, s.session.clone(), s.lite, s.cwd_title), (Some(Agent::Claude), None, false, true));
         assert_eq!(s.steps.len(), 10);
         assert_eq!(s.steps[0], Step::Prompt("问我一个问题".into()));
-        let ls = ToolCall { tool: "Bash".into(), input: json!({"command": "ls"}), result: "ok".into(), ms: 300, exit_code: None, writes: Vec::new() };
+        let ls = ToolCall { tool: "Bash".into(), input: json!({"command": "ls"}), result: "ok".into(), ms: 300, exit_code: None, writes: Vec::new(), exec: false, stdin: None };
         assert_eq!(s.steps[1], Step::Tool(ls));
         match &s.steps[2] {
             Step::Approve { call, on_no } => {
@@ -599,7 +631,7 @@ exit = 0
     fn subagent_steps() {
         let text = "[[step]]\nprompt = \"go\"\n[[step]]\n[step.subagent]\ndescription = \"Dig\"\ntype = \"Explore\"\nbackground = true\nms = 8000\nresult = \"Found it.\"\n[[step.subagent.steps]]\ntool = \"Read\"\ninput = { file_path = \"a\" }\nresult = \"x\"\n";
         let s = Scenario::parse("x", text).unwrap();
-        let read = ToolCall { tool: "Read".into(), input: json!({"file_path": "a"}), result: "x".into(), ms: 0, exit_code: None, writes: Vec::new() };
+        let read = ToolCall { tool: "Read".into(), input: json!({"file_path": "a"}), result: "x".into(), ms: 0, exit_code: None, writes: Vec::new(), exec: false, stdin: None };
         let want = Subagent { description: "Dig".into(), agent_type: "Explore".into(), background: true, steps: vec![read], result: "Found it.".into(), ms: 8000 };
         assert_eq!(s.steps[1], Step::Subagent(want));
         assert!(s.steps[1].in_turn());

@@ -341,3 +341,158 @@ fn hidden_cursor_hides_then_restores_the_cursor() {
     assert!(out.find("@/tmp/x.md").map_or(true, |p| hide < p && p < show), "{out:?}");
     ends_idle(&r);
 }
+
+/// A `gilvt` that prints what the real `gilvt board` prints (formats from gilvt-cli's `board_tests.rs`) and
+/// logs `cwd|args|stdin` per call; the scenarios' `gilvt` is replaced by it.
+fn stub_gilvt(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    let (bin, log) = (dir.join("gilvt-stub"), dir.join("calls.log"));
+    let script = format!(
+        r##"#!/bin/sh
+in=""
+case "$*" in *" -") in=$(cat | tr '\n' '/');; esac
+echo "$PWD|$*|$in" >> '{log}'
+case "$2" in
+  add) case "$*" in *--task*) echo "已添加任务 #1 Board demo";; *) echo "已添加 #2 #3 #4 到 #1 Board demo";; esac;;
+  next) echo "#2 Data model";;
+  list) printf '任务 #1 Board demo 0/3\n  进行中  #2 Data model\n  待做    #3 CLI\n';;
+  start) echo "#$3 Data model → 进行中";;
+  show) echo "#$3 Data model";;
+  done) echo "#$3 Data model → 完成";;
+esac
+"##,
+        log = log.display()
+    );
+    std::fs::write(&bin, script).unwrap();
+    std::os::unix::fs::PermissionsExt::set_mode(&mut std::fs::metadata(&bin).unwrap().permissions(), 0o755);
+    std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    (bin, log)
+}
+
+fn with_stub(mut s: Scenario, stub: &Path) -> Scenario {
+    for step in &mut s.steps {
+        if let gilvt_fake_agent::scenario::Step::Tool(c) = step {
+            if let Some(cmd) = c.input.get("command").and_then(|v| v.as_str()) {
+                c.input["command"] = cmd.replace("gilvt board", &format!("{} board", stub.display())).into();
+            }
+        }
+    }
+    s
+}
+
+fn calls(log: &Path, cwd: &Path) -> Vec<String> {
+    let text = std::fs::read_to_string(log).unwrap();
+    let prefix = format!("{}|", cwd.display());
+    text.lines().map(|l| l.strip_prefix(&prefix).unwrap_or_else(|| panic!("ran in the session cwd: {l}")).to_string()).collect()
+}
+
+#[test]
+fn board_split_creates_a_task_with_three_changes_then_starts_and_finishes_the_first() {
+    let setup = common::Setup::new();
+    let (stub, log) = stub_gilvt(setup.dir.path());
+    let s = with_stub(builtin("board-split"), &stub);
+    let cwd = setup.cwd.clone();
+    let r = common::run_in(setup, &s, vec![], Opts::default());
+    ends_idle(&r);
+    assert_eq!(
+        calls(&log, &cwd),
+        [
+            "board add --task Board demo|",
+            "board add --under 1 -|Data model/CLI/UI/",
+            "board next|",
+            "board start 2|",
+            "board list|",
+            "board done 2 --note Data model done|",
+        ]
+        .map(String::from),
+        "ids travel between steps through the shell"
+    );
+    assert_eq!(names_and_statuses(&tool_items(&r, 0)).iter().filter(|(_, s)| *s == ItemStatus::Ok).count(), 3);
+}
+
+#[test]
+fn board_continue_shows_then_starts_the_card_named_in_the_prompt() {
+    let setup = common::Setup::new();
+    let (stub, log) = stub_gilvt(setup.dir.path());
+    let prompt = "继续看板 #7「CLI」（任务 #1 Board demo）。先运行 `gilvt board show 7`".to_string();
+    // No `@scenario:`: the prompt alone selects the scenario.
+    let (scenario, rest) = gilvt_fake_agent::scenario::select(None, Some(&prompt), Path::new("/nonexistent")).unwrap();
+    assert_eq!((scenario.name.as_str(), rest.as_deref()), ("board-continue", Some(prompt.as_str())));
+    let s = with_stub(scenario, &stub);
+    let cwd = setup.cwd.clone();
+    let r = common::run_in(setup, &s, vec![], Opts { prompt: rest, ..Opts::default() });
+    ends_idle(&r);
+    assert_eq!(calls(&log, &cwd), ["board show 7|", "board start 7|"].map(String::from));
+    assert!(r.text().contains("Started board card #7."), "{}", r.text());
+    // `@scenario:` still wins, and other prompts still get `default`.
+    let (named, _) = gilvt_fake_agent::scenario::select(None, Some("@scenario:todo 继续看板 #1"), Path::new("/nonexistent")).unwrap();
+    assert_eq!(named.name, "todo");
+    let (other, _) = gilvt_fake_agent::scenario::select(None, Some("hello"), Path::new("/nonexistent")).unwrap();
+    assert_eq!(other.name, "default");
+}
+
+#[test]
+fn exec_steps_run_in_cwd_with_env() {
+    let text = r#"
+[[step]]
+prompt = "p"
+[[step]]
+tool = "Bash"
+input = { command = "echo \"$PWD|$CARGO_PKG_NAME|$(cat)\"" }
+exec = true
+stdin = "in {prompt}"
+[[step]]
+tool = "Bash"
+input = { command = "echo out; echo err >&2; exit 3" }
+exec = true
+[[step]]
+reply = "r"
+[[step]]
+idle = true
+"#;
+    let r = run(&Scenario::parse("exec", text).unwrap(), vec![], Opts::default());
+    let items = tool_items(&r, 0);
+    assert_eq!(items[0].status, ItemStatus::Ok);
+    assert_eq!(items[1].status, ItemStatus::Failed { exit: Some(3) }, "a non-zero exit fails the call");
+    let screen = r.text();
+    let want = format!("{}|gilvt-fake-agent|in p", r.cwd.display());
+    assert!(screen.contains(&format!("⎿  {}|", r.cwd.display())), "stdout is the result (the line is cut at 80): {screen}");
+    assert!(screen.contains("Error: Exit code 3"), "{screen}");
+    // Recorded in the transcript as the tool result.
+    let transcript = std::fs::read_to_string(&r.transcript).unwrap();
+    assert!(transcript.contains(&want) && transcript.contains("out\\nerr"), "stdout, then stderr of a failed call: {transcript}");
+}
+
+#[test]
+fn exec_is_only_for_bash_with_a_command() {
+    for bad in [
+        "[[step]]\ntool = \"Read\"\nexec = true\ninput = { command = \"x\" }",
+        "[[step]]\ntool = \"Bash\"\nexec = true",
+        "[[step]]\ntool = \"Bash\"\nstdin = \"x\"\ninput = { command = \"x\" }",
+    ] {
+        assert!(Scenario::parse("bad", bad).is_err(), "{bad}");
+    }
+}
+
+#[test]
+fn session_start_context_is_shown() {
+    let json = r#"{"hookSpecificOutput":{"hookEventName":"SessionStart","additionalContext":"看板：任务 #1 Board demo\n下一个：#2 Data model"}}"#;
+    let quiet = "[[step]]\nprompt = \"p\"\n[[step]]\nreply = \"r\"\n[[step]]\nidle = true";
+    for agent in ["claude", "codex"] {
+        let scenario = Scenario::parse("ctx", &format!("agent = \"{agent}\"\n{quiet}")).unwrap();
+        let mut setup = common::Setup::new();
+        setup.hook_stdout = Some(json.to_string());
+        let r = common::run_in(setup, &scenario, vec![], Opts::default());
+        let screen = r.text();
+        assert!(screen.contains("⎿ SessionStart 注入：看板：任务 #1 Board demo\n"), "{agent}: {screen}");
+        assert!(!screen.contains("下一个"), "{agent}: only the first line is drawn");
+        let transcript = std::fs::read_to_string(&r.transcript).unwrap();
+        assert!(transcript.contains("下一个：#2 Data model"), "{agent}: recorded in the transcript");
+        // The injected context does not disturb the session as gilvt sees it.
+        ends_idle(&r);
+        // A hook that prints something else (or nothing) draws nothing.
+        let mut plain = common::Setup::new();
+        plain.hook_stdout = Some("not json".into());
+        assert!(!common::run_in(plain, &scenario, vec![], Opts::default()).text().contains("SessionStart 注入"), "{agent}");
+        assert!(!run(&scenario, vec![], Opts::default()).text().contains("SessionStart 注入"), "{agent}");
+    }
+}
