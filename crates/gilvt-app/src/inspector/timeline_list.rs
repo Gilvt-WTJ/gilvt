@@ -101,6 +101,8 @@ impl TimelineUi {
         if self.open.rows.insert(id.to_string()) {
             self.gen += 1;
         }
+        // The filter must not hide it.
+        self.set_filter(Filter::All);
         self.reveal_row = Some(id.to_string());
     }
 
@@ -285,6 +287,14 @@ mod tests {
         let e = ui.sync(&key, &turns, 1, true);
         assert!(ui.open.turns.contains(&1), "its history turn is opened");
         assert!(ui.open.rows.contains("sub"), "the row is opened");
+        let at = e.iter().position(|e| matches!(e, Entry::Row(r) if r.key == "sub")).unwrap();
+        assert_eq!(ui.list.logical_scroll_top().item_ix, at);
+        // A filter hiding it gives way.
+        ui.set_filter(Filter::Failed);
+        ui.list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: px(0.) });
+        ui.reveal("sub");
+        let e = ui.sync(&key, &turns, 1, true);
+        assert_eq!(ui.filter, Filter::All);
         let at = e.iter().position(|e| matches!(e, Entry::Row(r) if r.key == "sub")).unwrap();
         assert_eq!(ui.list.logical_scroll_top().item_ix, at);
         // Revealing an open row again keeps it open.

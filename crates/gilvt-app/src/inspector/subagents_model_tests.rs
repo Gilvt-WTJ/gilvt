@@ -61,10 +61,14 @@ fn lost_counts_as_stopped() {
 }
 
 fn bg_task(id: &str, done: bool) -> Item {
+    bg_task_until(id, done, 1)
+}
+
+fn bg_task_until(id: &str, done: bool, ended: u64) -> Item {
     let mut t = ToolItem::new(id, "Task");
     t.status = ItemStatus::Ok;
     t.started = Some(at(0));
-    t.ended = Some(at(1));
+    t.ended = Some(at(ended));
     t.subagent = Some(SubagentInfo { agent_id: id.into(), background: true, done, ..Default::default() });
     Item::Tool(t)
 }
@@ -78,21 +82,34 @@ fn an_earlier_background_subagent_stays_until_seen() {
     let key = gilvt_agent::local_key(AgentKind::Claude, "s");
     let other = gilvt_agent::local_key(AgentKind::Claude, "o");
     let mut seen = Seen::default();
-    // Shown first while the old one already finished: taken as seen.
+    let since = at(5);
+    // `old` ended (at 1) before gilvt started (at 5): not listed.
     let turns = vec![turn(1, vec![bg_task("old", true), bg_task("bg", false)]), turn(2, vec![])];
     let running = Subagent::of(match &turns[0].items[1] {
         Item::Tool(t) => t,
         _ => unreachable!(),
     });
     let ids = |v: Vec<Subagent>| v.into_iter().map(|s| s.id).collect::<Vec<_>>();
-    assert_eq!(ids(seen.list(&key, vec![running], &turns)), ["bg"]);
+    assert_eq!(ids(seen.list(&key, vec![running], &turns, since)), ["bg"]);
     // `bg` finishes: `Agents::subagents` drops it; the summary still lists it, frame after frame.
-    let turns = vec![turn(1, vec![bg_task("old", true), bg_task("bg", true)]), turn(2, vec![])];
-    assert_eq!(ids(seen.list(&key, vec![], &turns)), ["bg"]);
-    assert_eq!(ids(seen.list(&key, vec![], &turns)), ["bg"]);
+    let turns = vec![turn(1, vec![bg_task("old", true), bg_task_until("bg", true, 9)]), turn(2, vec![])];
+    assert_eq!(ids(seen.list(&key, vec![], &turns, since)), ["bg"]);
+    assert_eq!(ids(seen.list(&key, vec![], &turns, since)), ["bg"]);
     // Another session shown: `bg` was seen, it drops out.
-    assert!(seen.list(&other, vec![], &[]).is_empty());
-    assert!(seen.list(&key, vec![], &turns).is_empty());
+    assert!(seen.list(&other, vec![], &[], since).is_empty());
+    assert!(seen.list(&key, vec![], &turns, since).is_empty());
+}
+
+#[test]
+fn a_never_shown_session_lists_what_finished_meanwhile() {
+    let key = gilvt_agent::local_key(AgentKind::Claude, "s");
+    let mut seen = Seen::default();
+    let turns = vec![turn(1, vec![bg_task("bg", true)]), turn(2, vec![])];
+    let listed = seen.list(&key, vec![], &turns, at(0));
+    assert_eq!(listed.iter().map(|s| s.id.as_str()).collect::<Vec<_>>(), ["bg"], "first look: still listed");
+    // One that ended before gilvt started is not.
+    let mut seen = Seen::default();
+    assert!(seen.list(&key, vec![], &turns, at(5)).is_empty());
 }
 
 #[test]
@@ -100,10 +117,10 @@ fn one_finished_while_not_shown_waits_for_the_user() {
     let key = gilvt_agent::local_key(AgentKind::Claude, "s");
     let mut seen = Seen::default();
     let turns = vec![turn(1, vec![]), turn(2, vec![])];
-    assert!(seen.list(&key, vec![], &turns).is_empty());
+    assert!(seen.list(&key, vec![], &turns, at(0)).is_empty());
     seen.leave(); // inspector hidden
     let turns = vec![turn(1, vec![bg_task("bg", true)]), turn(2, vec![])];
-    assert_eq!(seen.list(&key, vec![], &turns).len(), 1, "finished while hidden: listed when shown again");
+    assert_eq!(seen.list(&key, vec![], &turns, at(0)).len(), 1, "finished while hidden: listed when shown again");
     seen.leave();
-    assert!(seen.list(&key, vec![], &turns).is_empty());
+    assert!(seen.list(&key, vec![], &turns, at(0)).is_empty());
 }

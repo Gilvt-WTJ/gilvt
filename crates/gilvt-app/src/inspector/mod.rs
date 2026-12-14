@@ -202,11 +202,12 @@ pub(crate) fn reveal_offset(viewport: (f32, f32), row: (f32, f32), offset: f32) 
     }
 }
 
-/// The subagent summary's state of one window: what was seen, and whether the finished rows are unfolded
-/// (for the session they were unfolded in).
+/// The subagent summary's state of one window: what was seen, and whether the finished rows are unfolded.
 #[derive(Default)]
 pub struct SubagentsUi {
     pub seen: subagents_model::Seen,
+    /// The one session whose finished rows are unfolded (unfolding in another session moves it there; showing
+    /// another session shows them folded).
     finished_open: Option<SessionKey>,
     /// The session the summary shows.
     session: Option<SessionKey>,
@@ -261,7 +262,10 @@ impl InspectorState {
             tab: InspectorTab::Process,
             artifacts: ArtifactsUi::new(focus.clone()),
             config: ConfigUi::new(focus.clone()),
-            subagents: SubagentsUi::default(),
+            subagents: {
+                subagents_model::process_start();
+                SubagentsUi::default()
+            },
         }
     }
 }

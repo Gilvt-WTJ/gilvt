@@ -131,7 +131,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
             let subs = agents.subagents(&s.key);
             let ui = &mut ws.inspector_mut().subagents;
             ui.follow(&s.key);
-            let listed = ui.seen.list(&s.key, subs, &turns);
+            let listed = ui.seen.list(&s.key, subs, &turns, super::subagents_model::process_start());
             super::subagents_model::summary(&listed, ui.finished_expanded(), clock.wall)
         }
         _ => {

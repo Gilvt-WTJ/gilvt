@@ -147,16 +147,19 @@ pub struct Seen {
 
 impl Seen {
     /// The subagents to list for `key`, shown now: `current` (`Agents::subagents`) plus the earlier-turn
-    /// background ones of `turns` that finished and were not seen yet. The first time a session is shown,
-    /// those that finished before are taken as seen (a restart does not bring back old ones).
-    pub fn list(&mut self, key: &SessionKey, current: Vec<Subagent>, turns: &[Arc<Turn>]) -> Vec<Subagent> {
+    /// background ones of `turns` that finished at or after `since` (when gilvt started: a restart does not
+    /// bring back old ones) and were not seen yet, whether or not the session was shown meanwhile.
+    pub fn list(&mut self, key: &SessionKey, current: Vec<Subagent>, turns: &[Arc<Turn>], since: SystemTime) -> Vec<Subagent> {
         if self.viewing.as_ref().is_none_or(|(k, _)| k != key) {
             self.leave();
             self.viewing = Some((key.clone(), HashSet::new()));
         }
-        let earlier = earlier_finished_background(turns);
-        let seen = self.seen.entry(key.clone()).or_insert_with(|| earlier.iter().map(|s| s.id.clone()).collect());
-        let extra: Vec<Subagent> = earlier.into_iter().filter(|s| !seen.contains(&s.id) && !current.iter().any(|c| c.id == s.id)).collect();
+        let seen = self.seen.get(key);
+        let extra: Vec<Subagent> = earlier_finished_background(turns)
+            .into_iter()
+            .filter(|s| s.ended.is_none_or(|e| e >= since))
+            .filter(|s| !seen.is_some_and(|seen| seen.contains(&s.id)) && !current.iter().any(|c| c.id == s.id))
+            .collect();
         if let Some((_, shown)) = self.viewing.as_mut() {
             shown.extend(extra.iter().map(|s| s.id.clone()));
         }
@@ -169,6 +172,12 @@ impl Seen {
             self.seen.entry(key).or_default().extend(shown);
         }
     }
+}
+
+/// When this gilvt process started (first asked for at the first window: close enough).
+pub fn process_start() -> SystemTime {
+    static START: std::sync::OnceLock<SystemTime> = std::sync::OnceLock::new();
+    *START.get_or_init(SystemTime::now)
 }
 
 #[cfg(test)]
