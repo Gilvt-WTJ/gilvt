@@ -670,6 +670,22 @@ pane 的 PATH 最前是 gilvt 的垫片目录（`~/Library/Application Support/g
 | AI2 | 把第一个标签拖到标签栏末尾的空白处 | 它移到最后 | [AI2](../tests/gui/cases/AI/AI2.md) |
 | AI3 | 调整顺序后退出 gilvt 再打开 | 恢复的标签保持调整后的顺序 | [AI3](../tests/gui/cases/AI/AI3.md) |
 
+## AJ. Subagent 状态与进展
+
+Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 subagent 进入会话状态：主 agent 只在等 subagent 时，左栏写「● 等待 N 个 subagents」（`waiting`），最后一个结束才回到空闲（或主 agent 接着干活时变成思考中）；主 agent 干活时状态后面附「 · N 个 subagents」。检查器「过程」标签顶部是 subagent 汇总（运行中在前，已完成折叠），点一行在时间线里定位；时间线里的 subagent 显示进展、完整结果和改过的文件。
+
+| # | 操作 | 期望 | 用例 |
+|---|------|------|------|
+| AJ1 | `claude` 并行派出 2 个前台 subagents（8 秒、12 秒），主 agent 只等 | 左栏「● 等待 2 个 subagents」，约 8 秒后「等待 1 个」，都完成后回到思考中 / 空闲 | [AJ1](../tests/gui/cases/AJ/AJ1.md) |
+| AJ2 | `claude` 派出一个后台 subagent，主回合先结束 | 主回合结束后左栏「● 等待 1 个 subagents」；subagent 完成后变空闲，不卡在思考中 | [AJ2](../tests/gui/cases/AJ/AJ2.md) |
+| AJ3 | 主 agent 在干活时还有 subagent 在跑 | 状态后面附「 · N 个 subagents」（如「● 思考中 · 1 个 subagents」） | [AJ3](../tests/gui/cases/AJ/AJ3.md) |
+| AJ4 | 有 subagent 时看检查器「过程」标签顶部 | 汇总区标题与列表；运行中的排前，已完成的折进「已完成 N 个」，点开才列出 | [AJ4](../tests/gui/cases/AJ/AJ4.md) |
+| AJ5 | 点汇总区的一行 | 时间线滚到该 subagent 并展开它（过滤器回到「全部」） | [AJ5](../tests/gui/cases/AJ/AJ5.md) |
+| AJ6 | 展开时间线里的 subagent 项 | 结果以 Markdown 完整显示，不是第一句的截断 | [AJ6](../tests/gui/cases/AJ/AJ6.md) |
+| AJ7 | 点 subagent「改过的文件」里的一个 | 在 gilvt 里（Quick Look）打开该文件 | [AJ7](../tests/gui/cases/AJ/AJ7.md) |
+| AJ8 | `codex` 用 `spawn_agent` 派出 2 个 subagent 再 `wait` | 同 AJ1：「等待 2 个」→「等待 1 个」→ 空闲 | [AJ8](../tests/gui/cases/AJ/AJ8.md) |
+| AJ9 | 真实 `claude` 派出后台 subagent，端到端 | 同 AJ2，汇总区与时间线显示其结果 | [AJ9](../tests/gui/cases/AJ/AJ9.md) 真实 claude（fake agent 无法覆盖真实时序） |
+
 ## 已知限制（M1）
 
 - Kitty 键盘协议只发送按下 / 重复事件，不发送按键抬起事件。
