@@ -56,6 +56,10 @@ pub enum RectId {
     TimelineFile(usize),
     /// The 「复制」 button of timeline item n's detail.
     TimelineCopy(usize),
+    /// The result block of the open subagent at timeline item n (DebugState `result_rect`, Task 7).
+    TimelineSubResult(usize),
+    /// Changed file m of the open subagent at timeline item n.
+    TimelineSubFile(usize, usize),
     /// The n-th timeline filter chip.
     TimelineChip(usize),
     /// Card `cards[n]` of the 「产物」 tab (its index in the model's cards, newest first; a card folded in a

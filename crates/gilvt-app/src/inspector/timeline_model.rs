@@ -7,7 +7,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use gilvt_agent::{Anchor, Item, ItemStatus, ToolItem, Turn};
+use gilvt_agent::{Anchor, Item, ItemStatus, Subagent, SubagentState, ToolItem, Turn};
 
 use super::model::elapsed_label;
 
@@ -146,6 +146,78 @@ pub fn icon(t: &ToolItem) -> (&'static str, Ink) {
     (glyph, Ink::Text)
 }
 
+/// A subagent row's icon by its state (spec §4): ⟳ running, ✓ done, ✗ failed, ⊘ interrupted, ? lost.
+pub fn subagent_icon(state: SubagentState) -> (&'static str, Ink) {
+    match state {
+        SubagentState::Running => ("⟳", Ink::Running),
+        SubagentState::Done => ("✓", Ink::Subagent),
+        SubagentState::Failed => ("✗", Ink::Failed),
+        SubagentState::Interrupted => ("⊘", Ink::Warn),
+        SubagentState::Lost => ("?", Ink::Muted),
+    }
+}
+
+/// "850", "23k", "1.3M".
+pub fn tokens_label(n: u64) -> String {
+    match n {
+        0..1_000 => n.to_string(),
+        1_000..1_000_000 => format!("{}k", (n as f64 / 1_000.0).round() as u64),
+        _ => {
+            let m = format!("{:.1}", n as f64 / 1_000_000.0);
+            format!("{}M", m.strip_suffix(".0").unwrap_or(&m))
+        }
+    }
+}
+
+/// Lines of a subagent's result shown before 「展开全部」 (about a screen of the inspector).
+pub const RESULT_FOLD_LINES: usize = 20;
+
+/// The expand-state key of a subagent's 「展开全部」.
+pub fn full_result_key(id: &str) -> String {
+    format!("full:{id}")
+}
+
+/// What a subagent row adds to its tool row (spec §4).
+#[derive(Clone, Debug, PartialEq)]
+pub struct SubagentRow {
+    pub state: SubagentState,
+    /// "1m12s · 14 步 · 23k tokens" (a running one's time ticks in the row's timing instead; parts without a
+    /// value are left out).
+    pub header_meta: String,
+    /// The whole result (Markdown) while the row is open; its first [`RESULT_FOLD_LINES`] lines when `collapsed`.
+    pub result: Option<String>,
+    /// The result is longer than [`RESULT_FOLD_LINES`] and 「展开全部」 has not been clicked.
+    pub collapsed: bool,
+    /// Files the subagent edited, first edit first.
+    pub files: Vec<PathBuf>,
+}
+
+fn subagent_row(s: &Subagent, id: &str, open: &Expanded) -> SubagentRow {
+    let mut meta = Vec::new();
+    if let (SubagentState::Done | SubagentState::Failed | SubagentState::Interrupted, Some(a), Some(b)) = (s.state, s.started, s.ended) {
+        if let Ok(d) = b.duration_since(a) {
+            meta.push(elapsed_label(d));
+        }
+    }
+    if s.steps > 0 {
+        meta.push(if crate::i18n::current() == crate::i18n::Language::English {
+            format!("{} steps", s.steps)
+        } else {
+            format!("{} 步", s.steps)
+        });
+    }
+    if let Some(n) = s.tokens {
+        meta.push(format!("{} tokens", tokens_label(n)));
+    }
+    let (mut result, mut collapsed) = (None, false);
+    if let Some(text) = s.result.as_deref().filter(|r| !r.trim().is_empty() && open.rows.contains(id)) {
+        let lines: Vec<&str> = text.lines().collect();
+        collapsed = lines.len() > RESULT_FOLD_LINES && !open.rows.contains(&full_result_key(id));
+        result = Some(if collapsed { lines[..RESULT_FOLD_LINES].join("\n") } else { text.to_string() });
+    }
+    SubagentRow { state: s.state, header_meta: meta.join(" · "), result, collapsed, files: s.files.clone() }
+}
+
 /// What a row calls the tool: Claude's TUI verb for Edit (「Update」, as in the terminal), else the name.
 pub fn verb(t: &ToolItem) -> String {
     let name = match t.tool.as_str() {
@@ -277,6 +349,8 @@ pub struct ToolRow {
     pub subagent: bool,
     /// An edit's (added, removed) line counts.
     pub lines: Option<(u32, u32)>,
+    /// A subagent's state, meta, result and files.
+    pub sub: Option<SubagentRow>,
 }
 
 /// A tool row's one-line text and where its styled parts are (byte ranges): the file name (underlined,
@@ -362,7 +436,11 @@ impl Expanded {
 }
 
 fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
-    let (icon, icon_ink) = icon(t);
+    let sub = is_subagent(t).then(|| subagent_row(&Subagent::of(t), &t.id, open));
+    let (icon, icon_ink) = match &sub {
+        Some(s) => subagent_icon(s.state),
+        None => icon(t),
+    };
     let ink = match t.status {
         ItemStatus::Failed { .. } => Ink::Failed,
         ItemStatus::Denied | ItemStatus::Interrupted | ItemStatus::Pending => Ink::Warn,
@@ -375,6 +453,8 @@ fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
         (_, Some(a), Some(b)) => b.duration_since(a).map_or(Timing::None, |d| Timing::Took(duration_label(d))),
         _ => Timing::None,
     };
+    // A finished subagent's time is in its meta.
+    let timing = if sub.as_ref().is_some_and(|s| s.state != SubagentState::Running) { Timing::None } else { timing };
     let file = file_target(t).filter(|_| !t.summary.is_empty());
     let (added, removed) = lines_labels(t.lines);
     ToolRow {
@@ -391,10 +471,11 @@ fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
         error: if matches!(t.status, ItemStatus::Failed { .. }) { t.error_excerpt.clone() } else { Vec::new() },
         anchor: t.anchor,
         needles: jump_needles(&t.tool, &t.summary),
-        detail: open.rows.contains(&t.id).then(|| detail_lines(t)),
+        detail: (sub.is_none() && open.rows.contains(&t.id)).then(|| detail_lines(t)),
         status: t.status.clone(),
         subagent: is_subagent(t),
         lines: t.lines,
+        sub,
     }
 }
 
@@ -461,7 +542,8 @@ fn push_items(out: &mut Vec<Row>, items: &[Item], parent: &str, filter: Filter, 
                 out.push(Row { key: t.id.clone(), sub, history, kind: RowKind::Tool(tool_row(t, open)) });
                 // A subagent's reply is its latest event: right under the header, above its children.
                 let result = t.subagent.as_ref().and_then(|s| s.result.as_deref()).filter(|r| !r.is_empty());
-                if let (Some(result), Filter::All) = (result, filter) {
+                // Open, the row shows the whole result instead.
+                if let (Some(result), Filter::All, false) = (result, filter, open.rows.contains(&t.id)) {
                     out.push(Row { key: format!("ret:{}", t.id), sub: true, history, kind: RowKind::Returned(result.to_string()) });
                 }
                 out.extend(children);

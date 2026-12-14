@@ -7,6 +7,10 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- 时间线里的 subagent 按状态显示图标（运行中 / 已完成 / 失败 / 中断），标题行带用时、步数和 token 数；展开后可看完整结果（Markdown，过长时先折叠，可「展开全部」）和它改过的文件，点文件在 gilvt 里打开。
+
 ### Fixed
 
 - 主 session 等待 subagents 时左栏不再显示空闲或一直思考中，改为「等待 N 个 subagents」；干活时附带正在运行的 subagent 数。

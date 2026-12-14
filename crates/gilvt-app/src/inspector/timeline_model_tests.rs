@@ -1,7 +1,7 @@
 use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
-use gilvt_agent::{SubagentInfo, TurnOutcome};
+use gilvt_agent::{SubagentInfo, SubagentState, TurnOutcome};
 use gilvt_term::ScrollOutcome;
 
 use super::*;
@@ -87,7 +87,7 @@ fn subagent_rows_nest_and_a_matching_child_keeps_its_task_row() {
         ]
     );
     let RowKind::Tool(task_row) = &all[0].kind else { panic!() };
-    assert_eq!((task_row.icon, task_row.icon_ink, task_row.ink), ("⎇", Ink::Subagent, Ink::Subagent));
+    assert_eq!((task_row.icon, task_row.icon_ink, task_row.ink), ("✓", Ink::Subagent, Ink::Subagent));
     // Bash: the task row stays for its matching child; the other child and the ↩ line go.
     let bash = turn_rows(&t, Filter::Bash, &open, false);
     assert_eq!(tools(&bash).iter().map(|r| r.0).collect::<Vec<_>>(), ["task1", "b"]);
@@ -382,4 +382,94 @@ fn jump_needles_name_the_tool_as_claude_shows_it() {
     assert_eq!(jump_needles("shell", "cargo test"), [["cargo test"]], "Codex: 「• Ran cargo test」");
     assert!(jump_needles("Bash", "  ls  ").is_empty(), "too short to tell calls apart");
     assert_eq!(jump_needles("Agent", "修复 divide 的测试"), [["Agent(", "修复 divide 的测试"]]);
+}
+
+fn sub_row(t: &ToolItem, open: &Expanded) -> ToolRow {
+    let tt = turn(1, vec![Item::Tool(t.clone())]);
+    match turn_rows(&tt, Filter::All, open, false).remove(0).kind {
+        RowKind::Tool(r) => r,
+        _ => panic!(),
+    }
+}
+
+#[test]
+fn subagent_icons_follow_the_state() {
+    assert_eq!(subagent_icon(SubagentState::Running), ("⟳", Ink::Running));
+    assert_eq!(subagent_icon(SubagentState::Done), ("✓", Ink::Subagent));
+    assert_eq!(subagent_icon(SubagentState::Failed), ("✗", Ink::Failed));
+    assert_eq!(subagent_icon(SubagentState::Interrupted), ("⊘", Ink::Warn));
+    assert_eq!(subagent_icon(SubagentState::Lost), ("?", Ink::Muted));
+    let mut t = task(vec![]);
+    let open = Expanded::default();
+    assert_eq!(sub_row(&t, &open).icon, "✓");
+    t.status = ItemStatus::Failed { exit: None };
+    assert_eq!(sub_row(&t, &open).icon, "✗");
+    t.status = ItemStatus::Interrupted;
+    assert_eq!(sub_row(&t, &open).icon, "⊘");
+    t.status = ItemStatus::Running;
+    let r = sub_row(&t, &open);
+    assert_eq!((r.icon, r.sub.unwrap().state), ("⟳", SubagentState::Running));
+}
+
+#[test]
+fn subagent_header_meta() {
+    let mut steps: Vec<Item> = (0..14).map(|i| Item::Tool(tool(&format!("c{i}"), "Read", "a.rs"))).collect();
+    let mut t = task(std::mem::take(&mut steps));
+    t.ended = Some(at(72_000));
+    t.subagent.as_mut().unwrap().tokens = Some(23_400);
+    let r = sub_row(&t, &Expanded::default());
+    assert_eq!(r.sub.as_ref().unwrap().header_meta, "1m12s · 14 步 · 23k tokens");
+    // The meta carries the time: no second time column.
+    assert_eq!(r.timing, Timing::None);
+    // No tokens: that part goes; no readable steps (Codex): that part goes too.
+    let mut t = task(vec![]);
+    t.ended = Some(at(5_000));
+    assert_eq!(sub_row(&t, &Expanded::default()).sub.unwrap().header_meta, "5s");
+    // Running: the time ticks in the timing column, the meta keeps the rest.
+    let mut t = task(vec![Item::Tool(tool("c", "Read", "a.rs"))]);
+    t.status = ItemStatus::Running;
+    t.ended = None;
+    t.subagent.as_mut().unwrap().done = false;
+    let r = sub_row(&t, &Expanded::default());
+    assert_eq!(r.sub.unwrap().header_meta, "1 步");
+    assert!(matches!(r.timing, Timing::Running(_)));
+    assert_eq!(tokens_label(850), "850");
+    assert_eq!(tokens_label(1_260_000), "1.3M");
+}
+
+#[test]
+fn expanded_subagent_shows_the_full_result_and_files() {
+    let mut e1 = tool("e1", "Edit", "b.rs");
+    e1.detail.input = vec![("file_path".into(), "/r/b.rs".into())];
+    let mut e2 = tool("e2", "Write", "a.rs");
+    e2.detail.input = vec![("file_path".into(), "/r/a.rs".into())];
+    let mut e3 = tool("e3", "Edit", "b.rs");
+    e3.detail.input = vec![("file_path".into(), "/r/b.rs".into())];
+    let mut t = task(vec![Item::Tool(e1), Item::Tool(e2), Item::Tool(e3)]);
+    t.subagent.as_mut().unwrap().full_result = Some("Found 2 existing patterns.\n\n**More** here".into());
+    let mut open = Expanded::default();
+    let r = sub_row(&t, &open);
+    let s = r.sub.clone().unwrap();
+    assert_eq!(s.result, None);
+    assert_eq!(s.files, [PathBuf::from("/r/b.rs"), PathBuf::from("/r/a.rs")]);
+    open.toggle_row("task1");
+    let tt = turn(1, vec![Item::Tool(t.clone())]);
+    let rows = turn_rows(&tt, Filter::All, &open, false);
+    // Open: the full result replaces the one-sentence 「↩」 line.
+    assert!(!rows.iter().any(|r| matches!(r.kind, RowKind::Returned(_))));
+    let RowKind::Tool(r) = &rows[0].kind else { panic!() };
+    let s = r.sub.clone().unwrap();
+    assert_eq!(s.result.as_deref(), Some("Found 2 existing patterns.\n\n**More** here"));
+    assert!(!s.collapsed);
+    assert_eq!(r.detail, None);
+    // Longer than a screen (20 lines): the first 20 until 「展开全部」.
+    let long: Vec<String> = (0..30).map(|i| format!("line {i}")).collect();
+    t.subagent.as_mut().unwrap().full_result = Some(long.join("\n"));
+    let s = sub_row(&t, &open).sub.unwrap();
+    assert!(s.collapsed);
+    assert_eq!(s.result.unwrap(), long[..20].join("\n"));
+    open.toggle_row(&full_result_key("task1"));
+    let s = sub_row(&t, &open).sub.unwrap();
+    assert!(!s.collapsed);
+    assert_eq!(s.result.unwrap(), long.join("\n"));
 }

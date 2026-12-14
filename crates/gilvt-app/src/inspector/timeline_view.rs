@@ -13,7 +13,8 @@ use gpui::{
 };
 
 use super::colors::Colors;
-use super::timeline_model::{detail_text, summary, DetailLine, Entry, Filter, Ink, Row, RowKind, ToolRow};
+use super::timeline_model::{detail_text, full_result_key, summary, DetailLine, Entry, Filter, Ink, Row, RowKind, SubagentRow, ToolRow};
+use crate::monitor::chat_md::{self, LineKind};
 use crate::debug_state::rects::{self, RectId};
 use crate::workspace::Workspace;
 
@@ -247,7 +248,14 @@ fn tool(row: &Row, t: &ToolRow, ix: usize, cx: &Ctx) -> AnyElement {
     let key = row.key.clone();
     let anchor = t.anchor;
     let needles = t.needles.clone();
-    let open = t.detail.is_some();
+    let open = t.detail.is_some() || t.sub.as_ref().is_some_and(|s| s.result.is_some());
+    // A subagent: 「12s… · 3 步」 while running, 「1m12s · 14 步 · 23k tokens」 after.
+    let time = t.timing.label(cx.now);
+    let time = match t.sub.as_ref().map(|s| s.header_meta.as_str()).filter(|m| !m.is_empty()) {
+        Some(meta) if time.is_empty() => meta.to_string(),
+        Some(meta) => format!("{time} · {meta}"),
+        None => time,
+    };
     let head = div()
         .id(("tl-row", ix))
         .relative()
@@ -265,7 +273,7 @@ fn tool(row: &Row, t: &ToolRow, ix: usize, cx: &Ctx) -> AnyElement {
         .child(div().w(px(16.)).flex_none().flex().justify_center().text_color(cx.ink(t.icon_ink)).child(t.icon))
         .child(div().flex_1().min_w(px(0.)).truncate().text_color(cx.ink(t.ink)).child(text).children(file_rect))
         .children(status.map(|x| div().flex_none().text_color(cx.ink(t.ink)).child(x)))
-        .child(div().flex_none().text_size(px(11.)).text_color(k.dur).child(t.timing.label(cx.now)))
+        .child(div().flex_none().text_size(px(11.)).text_color(k.dur).child(time))
         .on_click(cx.on_ws(move |ws, e, window, cx| {
             if !e.modifiers().platform {
                 ws.timeline_click(&key, anchor, &needles, window, cx);
@@ -286,7 +294,77 @@ fn tool(row: &Row, t: &ToolRow, ix: usize, cx: &Ctx) -> AnyElement {
             .children(t.error.iter().map(|l| div().child(l.clone())))
     });
     let detail = t.detail.as_ref().map(|lines| detail(lines, ix, cx));
-    div().child(head).children(error).children(detail).into_any_element()
+    let sub = t.sub.as_ref().filter(|_| open).map(|s| subagent_body(&row.key, s, ix, cx));
+    div().child(head).children(error).children(detail).children(sub).into_any_element()
+}
+
+/// An open subagent's result (Markdown; its first lines with 「展开全部」 when long) and the files it changed,
+/// each opening in gilvt.
+fn subagent_body(key: &str, s: &SubagentRow, ix: usize, cx: &Ctx) -> AnyElement {
+    let k = &cx.k;
+    let result = s.result.as_deref().map(|md| {
+        let lines = chat_md::lines(md).into_iter().map(|l| {
+            let text: String = l.spans.iter().map(|sp| sp.text.as_str()).collect();
+            let d = div().pl(px(10. * l.indent as f32));
+            match l.kind {
+                LineKind::Heading(_) => d.font_weight(FontWeight::SEMIBOLD).text_color(k.text).child(text),
+                LineKind::Item { marker, .. } => d.flex().gap(px(4.)).child(div().flex_none().child(marker)).child(div().flex_1().min_w(px(0.)).child(text)),
+                LineKind::Code => d.font(cx.mono.clone()).text_size(px(10.5)).child(if text.is_empty() { " ".to_string() } else { text }),
+                LineKind::Rule => d.h(px(1.)).my(px(3.)).bg(k.dash),
+                LineKind::Paragraph => d.child(text),
+            }
+        });
+        let more = s.collapsed.then(|| {
+            let full = full_result_key(key);
+            div()
+                .id(("tl-sub-more", ix))
+                .mt(px(2.))
+                .text_color(k.hint)
+                .cursor_pointer()
+                .child(crate::i18n::text("展开全部", "Show all"))
+                .on_click(cx.on_ws(move |ws, _, _, cx| {
+                    cx.stop_propagation();
+                    ws.toggle_timeline_row(&full, cx);
+                }))
+        });
+        div()
+            .id(("tl-sub-result", ix))
+            .relative()
+            .children(rects::recorder(RectId::TimelineSubResult(ix)))
+            .px(px(7.))
+            .py(px(5.))
+            .rounded(px(5.))
+            .bg(k.detail_bg)
+            .text_color(k.detail)
+            .text_size(px(11.5))
+            .line_height(relative(1.45))
+            .children(lines)
+            .children(more)
+    });
+    let files = (!s.files.is_empty()).then(|| {
+        let rows = s.files.iter().enumerate().map(|(n, path)| {
+            let raw = path.to_string_lossy().to_string();
+            let cwd = cx.cwd.clone();
+            div()
+                .id(("tl-sub-file", ix * 1000 + n))
+                .relative()
+                .children(rects::recorder(RectId::TimelineSubFile(ix, n)))
+                .truncate()
+                .text_color(k.text)
+                .cursor_pointer()
+                .hover(|s| s.bg(k.row_hover))
+                .child(format!("✏️ {raw}"))
+                .on_click(cx.on_ws(move |ws, _, window, cx| {
+                    cx.stop_propagation();
+                    ws.timeline_quick_look(&raw, cwd.as_deref(), window, cx);
+                }))
+        });
+        div()
+            .mt(px(4.))
+            .child(div().text_size(px(11.)).text_color(k.muted).child(crate::i18n::text("改过的文件", "Changed files")))
+            .children(rows)
+    });
+    div().ml(px(38.)).mt(px(2.)).mb(px(6.)).children(result).children(files).into_any_element()
 }
 
 /// The expanded detail: arguments key by key, then the output; monospace, with a copy button (gpui has no

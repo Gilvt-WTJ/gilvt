@@ -64,9 +64,9 @@ impl Timeline {
         let older = earlier
             .iter()
             .flat_map(|t| spawners(&t.items))
-            .map(subagent)
+            .map(Subagent::of)
             .filter(|s| s.background && s.state == SubagentState::Running);
-        older.chain(spawners(&last.items).map(subagent)).collect()
+        older.chain(spawners(&last.items).map(Subagent::of)).collect()
     }
 
     pub fn subagent_load(&self) -> SubagentLoad {
@@ -120,6 +120,13 @@ fn input<'a>(t: &'a ToolItem, key: &str) -> Option<&'a str> {
         .iter()
         .find(|(k, v)| k == key && !v.is_empty())
         .map(|(_, v)| v.as_str())
+}
+
+impl Subagent {
+    /// The ledger entry of one spawner call (a row of the timeline, in any turn).
+    pub fn of(t: &ToolItem) -> Subagent {
+        subagent(t)
+    }
 }
 
 fn subagent(t: &ToolItem) -> Subagent {
