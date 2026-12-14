@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
-use gilvt_agent::{newest_claude_transcript, GitInfo, newest_codex_rollout, scan_agent_processes, AgentKind, BindingConfidence, Change, Lease, LeaseStore, PaneId, ProcessObservation, Registry, RuntimeRef, Session, SessionKey, Store, TerminalOwner};
+use gilvt_agent::{newest_claude_transcript, GitInfo, newest_codex_rollout, scan_agent_processes, AgentKind, BindingConfidence, Change, Lease, LeaseStore, PaneId, ProcessObservation, Registry, RuntimeRef, Session, SessionKey, Store, Subagent, SubagentLoad, TerminalOwner};
 use gilvt_agent::host::{Host, HostId};
 use gilvt_ipc::Request;
 use gpui::{App, AsyncApp, Global};
@@ -302,6 +302,12 @@ impl Agents {
     /// change, with [`TimelineView::revision`] + 1.
     pub fn timeline(&self, key: &SessionKey) -> Option<Arc<TimelineView>> {
         self.timelines.get(key).cloned()
+    }
+
+    /// The session's subagents (see `Core::subagents`: running first, `Lost` once the session is not live).
+    #[allow(dead_code)] // read by the inspector and the sidebar (later tasks of the subagent plan)
+    pub fn subagents(&self, key: &SessionKey) -> Vec<Subagent> {
+        self.core.subagents(key, self.timelines.get(key).map(|v| &**v))
     }
 
     /// The session's latest hook `permission_mode` (None: no hook carried one yet, e.g. 精简模式).
@@ -671,6 +677,7 @@ pub fn init(cx: &mut App) -> async_channel::Sender<HookIn> {
                 let now = Instant::now();
                 let agents = cx.global_mut::<Agents>();
                 let keys: Vec<SessionKey> = views.iter().map(|(key, _)| key.clone()).collect();
+                let loads: Vec<(SessionKey, SubagentLoad)> = views.iter().map(|(key, v)| (key.clone(), v.load)).collect();
                 agents.timelines.extend(views);
                 for (key, batch) in &batches {
                     if key.2.is_remote() {
@@ -680,8 +687,15 @@ pub fn init(cx: &mut App) -> async_channel::Sender<HookIn> {
                     agents.recorder.signals(key, cwd, batch_signals(batch, lite), SystemTime::now());
                 }
                 let core = &mut agents.core;
-                let changes: Vec<Change> =
+                let mut changes: Vec<Change> =
                     batches.iter().flat_map(|(key, batch)| core.transcript(key, batch, |p| visible.contains(&p), now)).collect();
+                for (key, load) in &loads {
+                    for c in core.subagent_load(key, *load, |p| visible.contains(&p), now) {
+                        if !changes.contains(&c) {
+                            changes.push(c);
+                        }
+                    }
+                }
                 if changes.is_empty() && !keys.is_empty() {
                     // `after_changes` repaints every window otherwise.
                     cx.defer(move |cx| workspace::notify_sessions(&keys, cx));

@@ -7,10 +7,12 @@ use std::time::{Instant, SystemTime};
 
 use gilvt_agent::{
     host::Host, hook_meta, parse_hook, AgentKind, Change, Event, HookInput, HookMeta, PaneId, Registry, Session, SessionKey, Status, Store,
+    Subagent, SubagentLoad, SubagentState,
 };
 
 use super::foreground::{Action, Foreground, Tracker, Via};
 use super::tails::Batch;
+use super::timelines::TimelineView;
 
 /// A `gilvt hook` request, parsed (off the main thread).
 #[derive(Clone, Debug, PartialEq)]
@@ -167,6 +169,30 @@ impl Core {
         }
     }
 
+    /// A published timeline's subagent load, for 「等待 N 个 subagents」 and the running counts.
+    pub fn subagent_load(&mut self, key: &SessionKey, load: SubagentLoad, visible: impl Fn(PaneId) -> bool, now: Instant) -> Vec<Change> {
+        let shown = self.registry.get(key).and_then(|s| s.pane).is_some_and(&visible);
+        self.registry.set_subagents(key, load, shown, now)
+    }
+
+    /// The session's subagents from its latest timeline `view`: running first (oldest start first), then the
+    /// rest (latest end first). Once the session is no longer live, a subagent still running is `Lost`.
+    pub fn subagents(&self, key: &SessionKey, view: Option<&TimelineView>) -> Vec<Subagent> {
+        let Some(view) = view else { return Vec::new() };
+        let live = self.registry.get(key).is_some_and(Session::is_live);
+        let mut subs = view.subagents.clone();
+        if !live {
+            for s in subs.iter_mut().filter(|s| s.state == SubagentState::Running) {
+                s.state = SubagentState::Lost;
+            }
+        }
+        subs.sort_by_key(|s| match s.state {
+            SubagentState::Running => (0, s.started, None),
+            _ => (1, None, std::cmp::Reverse(s.ended).into()),
+        });
+        subs
+    }
+
     /// One foreground poll: ends sessions of panes back at the shell (or closed) and returns the
     /// transcript searches for agents that sent no hooks.
     pub fn poll(&mut self, panes: &[(PaneId, Foreground)], now: Instant, wall: SystemTime) -> (Vec<Change>, Vec<Discovery>) {
@@ -294,6 +320,35 @@ mod tests {
     fn hook(core: &mut Core, pane: u64, event: &str, p: serde_json::Value, visible: bool, now: Instant) -> Vec<Change> {
         let h = parse_hook_request(Some(pane), "claude", event, &p).unwrap();
         core.hook(&h, |_| visible, now)
+    }
+
+    #[test]
+    fn ended_session_marks_running_lost() {
+        use super::super::timelines::snapshot;
+        use gilvt_agent::Timeline;
+        let t0 = Instant::now();
+        let mut core = Core::new(Store::in_memory());
+        hook(&mut core, 1, "SessionStart", payload("s1"), true, t0);
+        let key = gilvt_agent::local_key(AgentKind::Claude, "s1");
+        let mut t = Timeline::new(AgentKind::Claude);
+        let at = SystemTime::UNIX_EPOCH;
+        t.apply_hook("UserPromptSubmit", &json!({"hook_event_name": "UserPromptSubmit", "prompt": "go"}), None, at);
+        for id in ["a", "b"] {
+            let pre = json!({"hook_event_name": "PreToolUse", "tool_name": "Task", "tool_use_id": id,
+                             "tool_input": {"description": id, "prompt": "x"}});
+            t.apply_hook("PreToolUse", &pre, None, at + Duration::from_secs(if id == "a" { 2 } else { 1 }));
+        }
+        let view = snapshot(&t, None, false).unwrap();
+        assert_eq!(view.load.running, 2);
+        core.subagent_load(&key, view.load, |_| true, t0);
+        let subs = core.subagents(&key, Some(&view));
+        assert_eq!(subs.iter().map(|s| (s.id.as_str(), s.state)).collect::<Vec<_>>(),
+                   [("b", SubagentState::Running), ("a", SubagentState::Running)], "running: oldest start first");
+        hook(&mut core, 1, "SessionEnd", json!({"session_id": "s1", "hook_event_name": "SessionEnd"}), true, t0);
+        assert_eq!(core.registry.get(&key).unwrap().status, Status::Ended);
+        let subs = core.subagents(&key, Some(&view));
+        assert_eq!(subs.len(), 2);
+        assert!(subs.iter().all(|s| s.state == SubagentState::Lost), "{subs:?}");
     }
 
     #[test]

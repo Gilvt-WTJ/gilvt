@@ -22,6 +22,8 @@ fn view(turns: Vec<Turn>, session_tokens: u64) -> TimelineView {
         plan: Vec::new(),
         session_tokens,
         unparsed_streak: 0,
+        subagents: Vec::new(),
+        load: Default::default(),
         failed: false,
     }
 }

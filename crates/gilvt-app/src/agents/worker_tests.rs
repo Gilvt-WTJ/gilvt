@@ -391,3 +391,49 @@ fn remote_catchup_goes_out_before_the_live_lines_that_followed_it() {
         "{out:?}"
     );
 }
+
+/// run1 up to its `Agent` call, before the call's result: one subagent still open.
+fn run1_open_agent(dir: &Path) -> PathBuf {
+    let transcript = copy_run1(dir);
+    let lines = fixture_lines(&format!("claude/run1-full/{RUN1}.jsonl"));
+    std::fs::write(&transcript, lines[..22].join("\n") + "\n").unwrap();
+    transcript
+}
+
+#[test]
+fn snapshot_carries_the_ledger() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = run1_open_agent(dir.path());
+    let key: SessionKey = gilvt_agent::local_key(AgentKind::Claude, RUN1);
+    let mut w = Worker::default();
+    w.watch(vec![(key.clone(), path)]);
+    let (_, views) = pass(&mut w);
+    let v = &views[&key];
+    assert_eq!(v.load.running, 1, "{:?}", v.subagents);
+    assert_eq!(v.subagents.len(), 1);
+    assert_eq!(v.subagents[0].id, AGENT_CALL);
+    assert_eq!(v.subagents[0].state, gilvt_agent::SubagentState::Running);
+}
+
+/// gilvt restarted while the main process lives: the ledger is rebuilt from the transcript, and a subagent
+/// still open in it stays Running (the session is live).
+#[test]
+fn restart_rebuilds_from_transcript() {
+    use crate::agents::state::{parse_hook_request, Core};
+    use gilvt_agent::{Store, SubagentState};
+    let dir = tempfile::tempdir().unwrap();
+    let path = run1_open_agent(dir.path());
+    let key: SessionKey = gilvt_agent::local_key(AgentKind::Claude, RUN1);
+    let t0 = std::time::Instant::now();
+    let start = json!({"session_id": RUN1, "transcript_path": path, "cwd": "/r", "hook_event_name": "SessionStart", "source": "resume"});
+    for _ in 0..2 {
+        let mut core = Core::new(Store::in_memory());
+        core.hook(&parse_hook_request(Some(1), "claude", "SessionStart", &start).unwrap(), |_| true, t0);
+        let views = catch_up(&mut core, t0);
+        let view = &views[&key];
+        core.subagent_load(&key, view.load, |_| true, t0);
+        let subs = core.subagents(&key, Some(view));
+        assert_eq!(subs.iter().map(|s| s.state).collect::<Vec<_>>(), [SubagentState::Running]);
+        assert!(matches!(core.registry.get(&key).unwrap().status, gilvt_agent::Status::Waiting { .. }), "{:?}", core.registry.get(&key).unwrap().status);
+    }
+}

@@ -4,7 +4,7 @@
 use std::sync::Arc;
 use std::time::SystemTime;
 
-use gilvt_agent::{AgentKind, Anchor, PaneId, PlanItem, Timeline, Turn};
+use gilvt_agent::{AgentKind, Anchor, PaneId, PlanItem, Subagent, SubagentLoad, Timeline, Turn};
 use serde_json::Value;
 
 /// `unparsed_streak` from which the status card says 「该版本暂未完全适配」 (spec §6).
@@ -61,6 +61,9 @@ pub struct TimelineView {
     pub plan: Vec<PlanItem>,
     pub session_tokens: u64,
     pub unparsed_streak: usize,
+    /// The subagent ledger as the timeline reads it (no `Lost`: see `Core::subagents`).
+    pub subagents: Vec<Subagent>,
+    pub load: SubagentLoad,
     /// The timeline panicked on some input and is no longer updated: 「无法读取该会话的过程」 (spec §6).
     /// The rows are those of the last good snapshot.
     pub failed: bool,
@@ -98,12 +101,14 @@ pub fn snapshot(t: &Timeline, prev: Option<&TimelineView>, failed: bool) -> Opti
             _ => Arc::new(turn.clone()),
         })
         .collect();
+    let subagents = t.subagents();
     let unchanged = prev.is_some_and(|p| {
         p.turns.len() == turns.len()
             && p.turns.iter().zip(&turns).all(|(a, b)| Arc::ptr_eq(a, b))
             && p.plan == t.plan()
             && p.session_tokens == t.session_tokens()
             && p.unparsed_streak == t.unparsed_streak()
+            && p.subagents == subagents
     });
     if unchanged {
         return None;
@@ -115,6 +120,8 @@ pub fn snapshot(t: &Timeline, prev: Option<&TimelineView>, failed: bool) -> Opti
         plan: t.plan().to_vec(),
         session_tokens: t.session_tokens(),
         unparsed_streak: t.unparsed_streak(),
+        load: t.subagent_load(),
+        subagents,
         failed: false,
     })
 }
@@ -127,6 +134,8 @@ fn empty(agent: AgentKind) -> TimelineView {
         plan: Vec::new(),
         session_tokens: 0,
         unparsed_streak: 0,
+        subagents: Vec::new(),
+        load: SubagentLoad::default(),
         failed: false,
     }
 }
