@@ -13,6 +13,8 @@ pub(crate) mod colors;
 pub mod config_model;
 mod config_view;
 pub mod model;
+pub mod subagents_model;
+mod subagents_view;
 mod timeline_list;
 pub mod timeline_model;
 mod timeline_view;
@@ -200,6 +202,31 @@ pub(crate) fn reveal_offset(viewport: (f32, f32), row: (f32, f32), offset: f32) 
     }
 }
 
+/// The subagent summary's state of one window: what was seen, and whether the finished rows are unfolded
+/// (for the session they were unfolded in).
+#[derive(Default)]
+pub struct SubagentsUi {
+    pub seen: subagents_model::Seen,
+    finished_open: Option<SessionKey>,
+    /// The session the summary shows.
+    session: Option<SessionKey>,
+}
+
+impl SubagentsUi {
+    /// The summary now shows `key`.
+    pub fn follow(&mut self, key: &SessionKey) {
+        self.session = Some(key.clone());
+    }
+
+    pub fn finished_expanded(&self) -> bool {
+        self.session.is_some() && self.finished_open == self.session
+    }
+
+    pub fn toggle_finished(&mut self) {
+        self.finished_open = if self.finished_expanded() { None } else { self.session.clone() };
+    }
+}
+
 /// One window's inspector. Hidden and width become the default for new windows (ui.json).
 pub struct InspectorState {
     pub hidden: bool,
@@ -218,6 +245,7 @@ pub struct InspectorState {
     pub tab: InspectorTab,
     pub artifacts: ArtifactsUi,
     pub config: ConfigUi,
+    pub subagents: SubagentsUi,
 }
 
 impl InspectorState {
@@ -233,6 +261,7 @@ impl InspectorState {
             tab: InspectorTab::Process,
             artifacts: ArtifactsUi::new(focus.clone()),
             config: ConfigUi::new(focus.clone()),
+            subagents: SubagentsUi::default(),
         }
     }
 }

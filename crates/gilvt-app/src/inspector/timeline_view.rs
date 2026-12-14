@@ -46,16 +46,21 @@ pub(super) struct Ctx {
     pub mono: Font,
 }
 
+/// The color of `ink` (shared with the subagent summary).
+pub(super) fn ink_color(k: &Colors, ink: Ink) -> gpui::Hsla {
+    match ink {
+        Ink::Text => k.text,
+        Ink::Running => k.blue,
+        Ink::Failed => k.red,
+        Ink::Warn => k.yellow,
+        Ink::Subagent => k.purple,
+        Ink::Muted => k.muted,
+    }
+}
+
 impl Ctx {
     fn ink(&self, ink: Ink) -> gpui::Hsla {
-        match ink {
-            Ink::Text => self.k.text,
-            Ink::Running => self.k.blue,
-            Ink::Failed => self.k.red,
-            Ink::Warn => self.k.yellow,
-            Ink::Subagent => self.k.purple,
-            Ink::Muted => self.k.muted,
-        }
+        ink_color(&self.k, ink)
     }
 
     /// A click handler running `f` on the workspace.

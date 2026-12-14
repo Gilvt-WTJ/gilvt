@@ -6,7 +6,7 @@
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gilvt_agent::{SessionKey, Turn};
+use gilvt_agent::{Item, SessionKey, Turn};
 use gpui::{px, ListAlignment, ListState};
 
 use super::timeline_model::{splice_range, Entry, Expanded, Filter, RowCache};
@@ -31,6 +31,8 @@ pub struct TimelineUi {
     head: Option<u64>,
     /// A turn to scroll to at the next `sync` (the monitor's 补课 jump).
     reveal: Option<u32>,
+    /// A row (tool-use id) to open and scroll to at the next `sync` (a click in the subagent summary).
+    reveal_row: Option<String>,
 }
 
 impl Default for TimelineUi {
@@ -48,6 +50,7 @@ impl Default for TimelineUi {
             cache: RowCache::default(),
             head: None,
             reveal: None,
+            reveal_row: None,
         }
     }
 }
@@ -92,6 +95,15 @@ impl TimelineUi {
         self.reveal = Some(index);
     }
 
+    /// Opens row `id` (a subagent's spawner call) and, at the next `sync`, the history turn holding it, then
+    /// scrolls to it: a click in the subagent summary.
+    pub fn reveal(&mut self, id: &str) {
+        if self.open.rows.insert(id.to_string()) {
+            self.gen += 1;
+        }
+        self.reveal_row = Some(id.to_string());
+    }
+
     /// Splices `range`. gpui keeps the user's place itself when rows are inserted above the item the list
     /// scrolls from (H22 pins it), but resets the offset within that item when the range *covers* it —
     /// e.g. the head re-measured while the user has scrolled partway into it — so that case restores it.
@@ -113,10 +125,23 @@ impl TimelineUi {
         }
     }
 
-    /// Brings the list up to date with `session`'s turns (`head` = a hash of the head item's content) and
-    /// returns the entries to draw.
-    pub fn sync(&mut self, session: &SessionKey, turns: &[Arc<Turn>], head: u64) -> Rc<Vec<Entry>> {
+    /// Brings the list up to date with `session`'s turns (`head` = a hash of the head item's content; `live`:
+    /// the session is live, else its running subagents show as lost) and returns the entries to draw.
+    pub fn sync(&mut self, session: &SessionKey, turns: &[Arc<Turn>], head: u64, live: bool) -> Rc<Vec<Entry>> {
         self.switch_to(session);
+        if self.open.ended == live {
+            self.open.ended = !live;
+            self.gen += 1;
+        }
+        if let Some(id) = &self.reveal_row {
+            let older = &turns[..turns.len().saturating_sub(1)];
+            let holder = older.iter().find(|t| t.items.iter().any(|i| matches!(i, Item::Tool(x) if x.id == *id)));
+            if let Some(t) = holder {
+                if self.open.turns.insert(t.index) {
+                    self.gen += 1;
+                }
+            }
+        }
         let language = crate::i18n::current();
         if self.language != language {
             self.language = language;
@@ -137,6 +162,11 @@ impl TimelineUi {
             self.splice_preserving_scroll(0..1, 1);
             self.head = Some(head);
         }
+        if let Some(id) = self.reveal_row.take() {
+            if let Some(item_ix) = self.entries.iter().position(|e| matches!(e, Entry::Row(r) if r.key == id)) {
+                self.list.scroll_to(gpui::ListOffset { item_ix, offset_in_item: px(0.) });
+            }
+        }
         if let Some(turn) = self.reveal.take() {
             let at = self.entries.iter().position(|e| match e {
                 Entry::History { index, .. } => *index == turn,
@@ -153,7 +183,7 @@ impl TimelineUi {
 
 #[cfg(test)]
 mod tests {
-    use gilvt_agent::{AgentKind, Item, ItemStatus, ToolItem, TurnOutcome};
+    use gilvt_agent::{AgentKind, ItemStatus, ToolItem, TurnOutcome};
 
     use super::*;
 
@@ -174,7 +204,7 @@ mod tests {
         let key = gilvt_agent::local_key(AgentKind::Claude, "s1");
         let mut ui = TimelineUi::default();
         let turns = vec![turn(1, &["a"]), turn(2, &["b", "c"])];
-        let e = ui.sync(&key, &turns, 1);
+        let e = ui.sync(&key, &turns, 1, true);
         // Head, title, b, c, history turn 1.
         assert_eq!((e.len(), ui.list.item_count()), (5, 5));
         assert_eq!(ui.rows_for(&key), 4, "the head is not a timeline row");
@@ -182,18 +212,18 @@ mod tests {
         assert!(ui.entries_for(&gilvt_agent::local_key(AgentKind::Codex, "s2")).is_empty());
         assert_eq!(ui.rows_for(&gilvt_agent::local_key(AgentKind::Codex, "s2")), 0);
         // Same Arcs and nothing toggled: the same entries, not rebuilt.
-        let again = ui.sync(&key, &turns, 1);
+        let again = ui.sync(&key, &turns, 1, true);
         assert!(Rc::ptr_eq(&e, &again));
         // The current turn grew; a history turn opened.
         let turns = vec![turns[0].clone(), turn(2, &["b", "c", "d"])];
         ui.toggle_turn(1);
-        let e = ui.sync(&key, &turns, 2);
+        let e = ui.sync(&key, &turns, 2, true);
         assert_eq!((e.len(), ui.list.item_count()), (7, 7));
         ui.set_filter(Filter::Failed);
-        let e = ui.sync(&key, &turns, 2);
+        let e = ui.sync(&key, &turns, 2, true);
         assert_eq!((e.len(), ui.list.item_count()), (5, 5));
         // Another session: expansion cleared, filter kept.
-        let e = ui.sync(&gilvt_agent::local_key(AgentKind::Codex, "s2"), &turns[..1], 2);
+        let e = ui.sync(&gilvt_agent::local_key(AgentKind::Codex, "s2"), &turns[..1], 2, true);
         assert_eq!((e.len(), ui.list.item_count()), (3, 3));
         assert!(ui.open.turns.is_empty());
         assert_eq!(ui.filter, Filter::Failed);
@@ -213,11 +243,11 @@ mod tests {
     fn a_turn_expanded_after_switching_survives_the_next_sync() {
         let (a, b) = (gilvt_agent::local_key(AgentKind::Claude, "a"), gilvt_agent::local_key(AgentKind::Claude, "b"));
         let mut ui = TimelineUi::default();
-        ui.sync(&a, &[turn(1, &["x"]), turn(2, &["y"])], 1);
+        ui.sync(&a, &[turn(1, &["x"]), turn(2, &["y"])], 1, true);
         // The monitor's 补课 jump to session b's turn 1, before the inspector draws b.
         ui.switch_to(&b);
         ui.expand_turn(1);
-        let e = ui.sync(&b, &[turn(1, &["x"]), turn(2, &["y"])], 1);
+        let e = ui.sync(&b, &[turn(1, &["x"]), turn(2, &["y"])], 1, true);
         assert!(ui.open.turns.contains(&1));
         // Head, title, y, history turn 1, x.
         assert_eq!(e.len(), 5);
@@ -228,20 +258,48 @@ mod tests {
         let key = gilvt_agent::local_key(AgentKind::Claude, "a");
         let turns = [turn(1, &["x"]), turn(2, &["y"]), turn(3, &["z"])];
         let mut ui = TimelineUi::default();
-        ui.sync(&key, &turns, 1);
+        ui.sync(&key, &turns, 1, true);
         assert_eq!(ui.list.logical_scroll_top().item_ix, 0);
         ui.expand_turn(1);
-        let e = ui.sync(&key, &turns, 1);
+        let e = ui.sync(&key, &turns, 1, true);
         let at = e.iter().position(|e| matches!(e, Entry::History { index: 1, .. })).unwrap();
         assert_eq!(ui.list.logical_scroll_top().item_ix, at, "the jump shows turn 1's line");
         // Only once: the user's own scrolling afterwards is left alone.
         ui.list.scroll_to(gpui::ListOffset { item_ix: 0, offset_in_item: px(0.) });
-        ui.sync(&key, &turns, 2);
+        ui.sync(&key, &turns, 2, true);
         assert_eq!(ui.list.logical_scroll_top().item_ix, 0);
         // The current turn: its title.
         ui.expand_turn(3);
-        let e = ui.sync(&key, &turns, 2);
+        let e = ui.sync(&key, &turns, 2, true);
         let at = e.iter().position(|e| matches!(e, Entry::Title { turn: 3, .. })).unwrap();
         assert_eq!(ui.list.logical_scroll_top().item_ix, at);
+    }
+
+    #[test]
+    fn revealing_a_subagent_opens_its_turn_and_row_and_scrolls_to_it() {
+        let key = gilvt_agent::local_key(AgentKind::Claude, "a");
+        let turns = [turn(1, &["x", "sub"]), turn(2, &["y"]), turn(3, &["z"])];
+        let mut ui = TimelineUi::default();
+        ui.sync(&key, &turns, 1, true);
+        ui.reveal("sub");
+        let e = ui.sync(&key, &turns, 1, true);
+        assert!(ui.open.turns.contains(&1), "its history turn is opened");
+        assert!(ui.open.rows.contains("sub"), "the row is opened");
+        let at = e.iter().position(|e| matches!(e, Entry::Row(r) if r.key == "sub")).unwrap();
+        assert_eq!(ui.list.logical_scroll_top().item_ix, at);
+        // Revealing an open row again keeps it open.
+        ui.reveal("sub");
+        ui.sync(&key, &turns, 1, true);
+        assert!(ui.open.rows.contains("sub"));
+    }
+
+    #[test]
+    fn liveness_reaches_the_rows() {
+        let key = gilvt_agent::local_key(AgentKind::Claude, "a");
+        let mut ui = TimelineUi::default();
+        ui.sync(&key, &[turn(1, &["x"])], 1, true);
+        assert!(!ui.open.ended);
+        ui.sync(&key, &[turn(1, &["x"])], 1, false);
+        assert!(ui.open.ended, "an ended session's rows are built as such");
     }
 }

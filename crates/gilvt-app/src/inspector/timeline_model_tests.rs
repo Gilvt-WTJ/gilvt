@@ -517,3 +517,20 @@ fn subagent_header_meta_in_english() {
     let meta = with_language(Language::English, || sub_row(&t, &Expanded::default()).sub.unwrap().header_meta);
     assert_eq!(meta, "1m12s · 3 steps · 23k tokens");
 }
+
+#[test]
+fn a_running_subagent_of_an_ended_session_is_lost() {
+    let mut t = task(vec![]);
+    t.status = ItemStatus::Running;
+    t.ended = None;
+    t.subagent.as_mut().unwrap().done = false;
+    let mut open = Expanded::default();
+    assert_eq!(sub_row(&t, &open).sub.unwrap().state, SubagentState::Running);
+    open.ended = true;
+    let r = sub_row(&t, &open);
+    assert_eq!((r.icon, r.sub.as_ref().unwrap().state), ("?", SubagentState::Lost));
+    assert_eq!(r.sub.unwrap().header_meta, "已停止（无结果）");
+    assert_eq!(r.timing, Timing::None, "no ticking time for a lost one");
+    // A finished one stays as it is.
+    assert_eq!(sub_row(&task(vec![]), &open).sub.unwrap().state, SubagentState::Done);
+}

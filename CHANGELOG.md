@@ -10,6 +10,7 @@ breaking changes; they are called out under **Changed**.
 ### Added
 
 - 时间线里的 subagent 按状态显示图标（运行中 / 已完成 / 失败 / 中断），标题行带用时、步数和 token 数；展开后可看完整结果（Markdown，过长时先折叠，可「展开全部」）和它改过的文件，点文件在 gilvt 里打开。
+- 右栏「过程」顶部新增 subagent 汇总：按状态计数（运行中 / 已完成 / 失败 / 中断 / 已停止），列出每个 subagent 的名字、当前步骤、用时和步数；已完成的折叠在「已完成 N 个」下。点一行，时间线滚到该 subagent 并展开。会话结束后仍未完成的 subagent 在汇总和时间线里都显示为「已停止（无结果）」。
 
 ### Fixed
 

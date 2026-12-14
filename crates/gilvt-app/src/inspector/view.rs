@@ -124,6 +124,24 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
     // A remote session whose history is still on its way, and nothing to show yet.
     let loading = session.is_some_and(|s| agents.transcript_loading(&s.key)) && view.as_ref().map_or(true, |v| v.turns.is_empty());
 
+    // The subagent summary (spec §4), over the 「过程」 list.
+    let summary = match (tab, session) {
+        (InspectorTab::Process, Some(s)) if !loading => {
+            let turns = view.as_ref().map(|v| v.turns.clone()).unwrap_or_default();
+            let subs = agents.subagents(&s.key);
+            let ui = &mut ws.inspector_mut().subagents;
+            ui.follow(&s.key);
+            let listed = ui.seen.list(&s.key, subs, &turns);
+            super::subagents_model::summary(&listed, ui.finished_expanded(), clock.wall)
+        }
+        _ => {
+            ws.inspector_mut().subagents.seen.leave();
+            None
+        }
+    };
+    tick |= session_live && summary.as_ref().is_some_and(|m| !m.running.is_empty());
+    let summary = summary.map(|m| super::subagents_view::render(&m, &k, cx));
+
     let body = match tab {
         InspectorTab::Artifacts => {
             let (body, wants_tick) = super::artifacts_view::render(ws, window, cx);
@@ -148,7 +166,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
                 let head = Head { banner, card, plan, failed: view.as_ref().is_some_and(|v| v.failed) };
                 let turns = view.as_ref().map(|v| v.turns.clone()).unwrap_or_default();
                 let ui = &mut ws.inspector_mut().timeline;
-                let entries = ui.sync(&key, &turns, head.signature());
+                let entries = ui.sync(&key, &turns, head.signature(), session_live);
                 tick |= rows_need_tick(session_live, &entries);
                 let mono = timeline_view::mono_font(&cx.global::<AppSettings>().0.fallback_fonts);
                 let ctx = timeline_view::Ctx { k, ws: cx.entity().downgrade(), now: clock.wall, cwd, mono };
@@ -199,6 +217,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
         .on_any_mouse_down(|_, window, _| window.prevent_default())
         .child(render_tabs(&k, state.tab, cx))
         .children(state.note.map(|(note, _)| div().flex_none().px(px(10.)).py(px(4.)).text_size(px(11.)).text_color(k.meta).child(note)))
+        .children(summary)
         .child(body)
         // The boundary with the pane area: drag to resize (240–560 px).
         .child(

@@ -62,6 +62,12 @@ pub enum RectId {
     TimelineSubFile(usize, usize),
     /// The 「展开全部」 of the folded subagent result at timeline item n.
     TimelineSubMore(usize),
+    /// The subagent summary on top of the 「过程」 tab (DebugState `subagent_summary.rect`, Task 7).
+    SubagentSummary,
+    /// Row n of the subagent summary (running rows first, then the finished ones when unfolded).
+    SubagentSummaryRow(usize),
+    /// The 「已完成 N 个」 fold line of the subagent summary.
+    SubagentSummaryFold,
     /// The n-th timeline filter chip.
     TimelineChip(usize),
     /// Card `cards[n]` of the 「产物」 tab (its index in the model's cards, newest first; a card folded in a

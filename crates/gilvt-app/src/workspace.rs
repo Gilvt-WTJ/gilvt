@@ -929,7 +929,10 @@ impl Render for Workspace {
                 let (el, tick) = crate::inspector::render(self, window, cx);
                 (Some(el), tick)
             }
-            true => (None, false),
+            true => {
+                self.inspector.subagents.seen.leave();
+                (None, false)
+            }
         };
         self.sync_inspector_ticker(tick, cx);
         // A click into a pane (or anything else that took the keyboard from the root) dismisses the trash bar.

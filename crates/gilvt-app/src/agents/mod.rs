@@ -305,7 +305,6 @@ impl Agents {
     }
 
     /// The session's subagents (see `Core::subagents`: running first, `Lost` once the session is not live).
-    #[allow(dead_code)] // read by the inspector and the sidebar (later tasks of the subagent plan)
     pub fn subagents(&self, key: &SessionKey) -> Vec<Subagent> {
         self.core.subagents(key, self.timelines.get(key).map(|v| &**v))
     }

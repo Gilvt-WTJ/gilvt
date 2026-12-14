@@ -207,6 +207,9 @@ pub fn fold_markdown(text: &str, n: usize) -> String {
 
 fn subagent_row(s: &Subagent, id: &str, open: &Expanded) -> SubagentRow {
     let mut meta = Vec::new();
+    if s.state == SubagentState::Lost {
+        meta.push(super::subagents_model::state_label(s.state).to_string());
+    }
     if let (SubagentState::Done | SubagentState::Failed | SubagentState::Interrupted, Some(a), Some(b)) = (s.state, s.started, s.ended) {
         if let Ok(d) = b.duration_since(a) {
             meta.push(elapsed_label(d));
@@ -428,6 +431,8 @@ pub struct Row {
 pub struct Expanded {
     pub rows: HashSet<String>,
     pub turns: HashSet<u32>,
+    /// The session is not live: its still-running subagents are shown as `Lost` (as `Agents::subagents` does).
+    pub ended: bool,
 }
 
 impl Expanded {
@@ -445,7 +450,13 @@ impl Expanded {
 }
 
 fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
-    let sub = is_subagent(t).then(|| Box::new(subagent_row(&Subagent::of(t), &t.id, open)));
+    let sub = is_subagent(t).then(|| {
+        let mut s = Subagent::of(t);
+        if open.ended && s.state == SubagentState::Running {
+            s.state = SubagentState::Lost;
+        }
+        Box::new(subagent_row(&s, &t.id, open))
+    });
     let (icon, icon_ink) = match &sub {
         Some(s) => subagent_icon(s.state),
         None => icon(t),
