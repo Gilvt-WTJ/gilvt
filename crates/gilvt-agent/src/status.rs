@@ -240,6 +240,7 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
             s.turn_started = Some(now);
             s.turn_ended = false;
             s.hook_background = 0;
+            drop_foreground_load(s);
             s.waiting_since = None;
             s.unseen_done = false;
         }
@@ -298,12 +299,15 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
                 s.last_turn = None;
                 s.waiting_since = None;
                 s.turn_ended = false;
+                drop_foreground_load(s);
             }
         }
         Event::Error { message } => {
             s.status = Status::Error { message: message.clone() };
             s.waiting_since = None;
             s.turn_started = None;
+            s.turn_ended = false;
+            s.hook_background = 0;
             s.unseen_done = false;
         }
         Event::Usage { context_tokens, context_window, message_id } => {
@@ -340,6 +344,13 @@ fn turn_end(s: &mut Session, background_tasks: usize, pane_visible: bool, now: I
         return;
     }
     finish_turn(s, pane_visible, now);
+}
+
+/// The stored load's foreground waits belong to a turn that is over (Esc, a new prompt): only the background
+/// subagents, which keep running, still count until the next load.
+fn drop_foreground_load(s: &mut Session) {
+    let bg = s.load.background_running;
+    s.load = SubagentLoad { running: bg, background_running: bg, only_waiting: false };
 }
 
 /// Background subagents running: the ledger's count, or the Stop hook's until the ledger reports any.

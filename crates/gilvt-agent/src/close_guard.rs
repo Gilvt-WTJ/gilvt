@@ -25,7 +25,7 @@ pub fn status_label(status: &Status) -> String {
         Status::Thinking => text("思考中", "Thinking").into(),
         Status::Tool { label } if english() => format!("Running {label}"),
         Status::Tool { label } => format!("执行 {label}"),
-        Status::Waiting { subagents } if english() => format!("Waiting for {subagents} subagents"),
+        Status::Waiting { subagents } if english() => format!("Waiting on {subagents} subagents"),
         Status::Waiting { subagents } => format!("等待 {subagents} 个 subagents"),
         Status::NeedsApproval { .. } => text("等待授权", "Waiting for approval").into(),
         Status::Asking { .. } => text("在问你", "Asking you").into(),
@@ -66,6 +66,7 @@ mod tests {
             Status::Tool { label: "Bash(ls)".into() },
             Status::NeedsApproval { action: "rm".into() },
             Status::Asking { question: "?".into() },
+            Status::Waiting { subagents: 1 },
         ];
         for st in blocking {
             let s = session("a", Some(1), st.clone());
@@ -108,12 +109,14 @@ mod tests {
             Status::Idle,
             Status::Error { message: "x".into() },
             Status::Ended,
+            Status::Waiting { subagents: 2 },
         ];
         let english: Vec<String> = with_language(Language::English, || all.iter().map(status_label).collect());
         assert_eq!(english[0], "Thinking");
         assert_eq!(english[1], "Running Bash(ls)");
+        assert_eq!(english[7], "Waiting on 2 subagents");
         assert!(english.iter().all(|s| !has_chinese(s)), "{english:?}");
         let chinese: Vec<String> = all.iter().map(status_label).collect();
-        assert_eq!(chinese, ["思考中", "执行 Bash(ls)", "等待授权", "在问你", "空闲", "出错", "已结束"]);
+        assert_eq!(chinese, ["思考中", "执行 Bash(ls)", "等待授权", "在问你", "空闲", "出错", "已结束", "等待 2 个 subagents"]);
     }
 }

@@ -5,7 +5,7 @@ mod common;
 use std::path::PathBuf;
 
 use common::{key, lines, payload, Driver};
-use gilvt_agent::{AgentKind, Change, Registry, Status, Store};
+use gilvt_agent::{AgentKind, Change, Registry, Status, Store, SubagentLoad};
 use serde_json::json;
 
 const CLAUDE: AgentKind = AgentKind::Claude;
@@ -285,4 +285,22 @@ fn a_link_end_ends_only_the_remote_sessions_of_the_pane() {
     assert_eq!(changes, vec![Change::Ended((AgentKind::Claude, "r".into(), remote))]);
     assert!(r.by_pane(2).is_some(), "the local session elsewhere is untouched");
     assert!(r.end_remote_in_pane(2, now).is_empty(), "local sessions never end this way");
+}
+
+#[test]
+fn set_subagents_updates_known_sessions_only() {
+    let mut d = Driver::new();
+    let load = SubagentLoad { running: 2, background_running: 0, only_waiting: true };
+    let now = d.tick();
+    assert_eq!(d.reg.set_subagents(&key(CLAUDE, "nobody"), load, true, now), vec![]);
+    let k = key(CLAUDE, "s");
+    d.hook(Some(1), CLAUDE, &payload("s", "UserPromptSubmit", json!({"prompt": "go"})));
+    let before = d.session(&k).updated;
+    let now = d.tick();
+    assert_eq!(d.reg.set_subagents(&k, load, true, now), vec![Change::Updated(k.clone())]);
+    assert!(d.session(&k).updated > before);
+    assert_eq!(d.session(&k).updated, now);
+    let later = d.tick();
+    assert_eq!(d.reg.set_subagents(&k, load, true, later), vec![], "same load");
+    assert_eq!(d.session(&k).updated, now);
 }

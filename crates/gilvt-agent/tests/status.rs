@@ -521,3 +521,55 @@ fn ledger_catching_up_after_turn_end_keeps_the_turn_duration() {
     d.reg.set_subagents(&k, load(0, 0, false), true, now);
     assert_eq!((d.session(&k).status.clone(), d.session(&k).last_turn), (Status::Idle, turn));
 }
+
+#[test]
+fn esc_during_a_foreground_wait_is_idle() {
+    let mut d = Driver::new();
+    let k = key(CODEX, "esc");
+    d.hook(Some(1), CODEX, &payload("esc", "UserPromptSubmit", json!({"prompt": "fan out"})));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(2, 0, true), true, now);
+    assert_eq!(d.session(&k).status, waiting(2));
+    d.transcript(&k, &[r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}"#.to_string()]);
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.subagents_running), (Status::Idle, 0));
+}
+
+#[test]
+fn esc_keeps_counting_background_subagents() {
+    let mut d = Driver::new();
+    let k = key(CODEX, "escbg");
+    d.hook(Some(1), CODEX, &payload("escbg", "UserPromptSubmit", json!({"prompt": "spawn"})));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(1, 1, true), true, now);
+    assert_eq!(d.session(&k).status, waiting(1));
+    d.transcript(&k, &[r#"{"type":"event_msg","payload":{"type":"turn_aborted","reason":"interrupted"}}"#.to_string()]);
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.subagents_running, s.background_tasks), (Status::Idle, 1, 1));
+}
+
+#[test]
+fn a_new_prompt_ignores_the_last_turns_foreground_load() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "np");
+    d.hook(Some(1), CLAUDE, &payload("np", "UserPromptSubmit", json!({"prompt": "one"})));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(1, 0, true), true, now);
+    assert_eq!(d.session(&k).status, waiting(1));
+    d.hook(Some(1), CLAUDE, &payload("np", "UserPromptSubmit", json!({"prompt": "two"})));
+    assert_eq!(d.session(&k).status, Status::Thinking);
+}
+
+#[test]
+fn an_error_forgets_the_background_wait() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "err");
+    d.hook(Some(1), CLAUDE, &payload("err", "UserPromptSubmit", json!({"prompt": "go"})));
+    d.hook(Some(1), CLAUDE, &payload("err", "Stop", json!({"background_tasks": [{"id": "a"}]})));
+    assert_eq!(d.session(&k).status, waiting(1));
+    d.hook(Some(1), CLAUDE, &payload("err", "StopFailure", json!({"error": "rate_limit"})));
+    assert!(matches!(d.session(&k).status, Status::Error { .. }), "{:?}", d.session(&k).status);
+    d.hook(Some(1), CLAUDE, &payload("err", "SessionStart", json!({"source": "resume"})));
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.background_tasks), (Status::Idle, 0));
+}
