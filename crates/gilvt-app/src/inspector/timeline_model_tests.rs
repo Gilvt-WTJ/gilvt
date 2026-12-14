@@ -473,3 +473,47 @@ fn expanded_subagent_shows_the_full_result_and_files() {
     assert!(!s.collapsed);
     assert_eq!(s.result.unwrap(), long.join("\n"));
 }
+
+#[test]
+fn an_open_running_subagent_without_result_shows_files_and_its_prompt() {
+    let mut e = tool("e", "Edit", "a.rs");
+    e.detail.input = vec![("file_path".into(), "/r/a.rs".into())];
+    let mut t = task(vec![Item::Tool(e), Item::Tool({
+        let mut c = tool("c", "Read", "b.rs");
+        c.status = ItemStatus::Running;
+        c
+    })]);
+    t.status = ItemStatus::Running;
+    t.ended = None;
+    t.detail.input = vec![("prompt".into(), "find callers".into())];
+    let info = t.subagent.as_mut().unwrap();
+    info.done = false;
+    info.full_result = None;
+    let mut open = Expanded::default();
+    assert!(!sub_row(&t, &open).sub.unwrap().open);
+    open.toggle_row("task1");
+    let r = sub_row(&t, &open);
+    let s = r.sub.clone().unwrap();
+    assert!(s.open);
+    assert_eq!(s.result, None);
+    assert_eq!(s.files, [PathBuf::from("/r/a.rs")]);
+    assert!(r.detail.unwrap().contains(&DetailLine::Input { key: "prompt".into(), value: "find callers".into() }));
+}
+
+#[test]
+fn folding_closes_a_cut_code_fence() {
+    let text = (0..18).map(|i| format!("l{i}")).chain(["```rust".into(), "a".into(), "b".into(), "```".into()]).collect::<Vec<_>>().join("\n");
+    let folded = fold_markdown(&text, 20);
+    assert!(folded.ends_with("```rust\na\n```"), "{folded}");
+    assert_eq!(fold_markdown("a\n```\nx\n```\nb", 5), "a\n```\nx\n```\nb");
+}
+
+#[test]
+fn subagent_header_meta_in_english() {
+    use crate::i18n::{with_language, Language};
+    let mut t = task((0..3).map(|i| Item::Tool(tool(&format!("c{i}"), "Read", "a.rs"))).collect());
+    t.ended = Some(at(72_000));
+    t.subagent.as_mut().unwrap().tokens = Some(23_400);
+    let meta = with_language(Language::English, || sub_row(&t, &Expanded::default()).sub.unwrap().header_meta);
+    assert_eq!(meta, "1m12s · 3 steps · 23k tokens");
+}

@@ -190,6 +190,19 @@ pub struct SubagentRow {
     pub collapsed: bool,
     /// Files the subagent edited, first edit first.
     pub files: Vec<PathBuf>,
+    /// The row is open (its id in [`Expanded::rows`]): the view draws the result (or the call's detail) and files.
+    pub open: bool,
+}
+
+/// The first `n` lines of `text`, with a code fence left open by the cut closed again.
+pub fn fold_markdown(text: &str, n: usize) -> String {
+    let lines: Vec<&str> = text.lines().take(n).collect();
+    let fences = lines.iter().filter(|l| l.trim_start().starts_with("```")).count();
+    let mut out = lines.join("\n");
+    if fences % 2 == 1 {
+        out.push_str("\n```");
+    }
+    out
 }
 
 fn subagent_row(s: &Subagent, id: &str, open: &Expanded) -> SubagentRow {
@@ -200,22 +213,18 @@ fn subagent_row(s: &Subagent, id: &str, open: &Expanded) -> SubagentRow {
         }
     }
     if s.steps > 0 {
-        meta.push(if crate::i18n::current() == crate::i18n::Language::English {
-            format!("{} steps", s.steps)
-        } else {
-            format!("{} 步", s.steps)
-        });
+        meta.push(crate::i18n::text("{} 步", "{} steps").replace("{}", &s.steps.to_string()));
     }
     if let Some(n) = s.tokens {
         meta.push(format!("{} tokens", tokens_label(n)));
     }
+    let is_open = open.rows.contains(id);
     let (mut result, mut collapsed) = (None, false);
-    if let Some(text) = s.result.as_deref().filter(|r| !r.trim().is_empty() && open.rows.contains(id)) {
-        let lines: Vec<&str> = text.lines().collect();
-        collapsed = lines.len() > RESULT_FOLD_LINES && !open.rows.contains(&full_result_key(id));
-        result = Some(if collapsed { lines[..RESULT_FOLD_LINES].join("\n") } else { text.to_string() });
+    if let Some(text) = s.result.as_deref().filter(|r| !r.trim().is_empty() && is_open) {
+        collapsed = text.lines().count() > RESULT_FOLD_LINES && !open.rows.contains(&full_result_key(id));
+        result = Some(if collapsed { fold_markdown(text, RESULT_FOLD_LINES) } else { text.to_string() });
     }
-    SubagentRow { state: s.state, header_meta: meta.join(" · "), result, collapsed, files: s.files.clone() }
+    SubagentRow { state: s.state, header_meta: meta.join(" · "), result, collapsed, files: s.files.clone(), open: is_open }
 }
 
 /// What a row calls the tool: Claude's TUI verb for Edit (「Update」, as in the terminal), else the name.
@@ -350,7 +359,7 @@ pub struct ToolRow {
     /// An edit's (added, removed) line counts.
     pub lines: Option<(u32, u32)>,
     /// A subagent's state, meta, result and files.
-    pub sub: Option<SubagentRow>,
+    pub sub: Option<Box<SubagentRow>>,
 }
 
 /// A tool row's one-line text and where its styled parts are (byte ranges): the file name (underlined,
@@ -436,7 +445,7 @@ impl Expanded {
 }
 
 fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
-    let sub = is_subagent(t).then(|| subagent_row(&Subagent::of(t), &t.id, open));
+    let sub = is_subagent(t).then(|| Box::new(subagent_row(&Subagent::of(t), &t.id, open)));
     let (icon, icon_ink) = match &sub {
         Some(s) => subagent_icon(s.state),
         None => icon(t),
@@ -471,7 +480,8 @@ fn tool_row(t: &ToolItem, open: &Expanded) -> ToolRow {
         error: if matches!(t.status, ItemStatus::Failed { .. }) { t.error_excerpt.clone() } else { Vec::new() },
         anchor: t.anchor,
         needles: jump_needles(&t.tool, &t.summary),
-        detail: (sub.is_none() && open.rows.contains(&t.id)).then(|| detail_lines(t)),
+        // An open subagent shows its result instead; without one yet, the call's detail (its prompt).
+        detail: (open.rows.contains(&t.id) && sub.as_ref().is_none_or(|s| s.result.is_none())).then(|| detail_lines(t)),
         status: t.status.clone(),
         subagent: is_subagent(t),
         lines: t.lines,

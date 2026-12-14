@@ -15,6 +15,7 @@ use gpui::{
 use super::colors::Colors;
 use super::timeline_model::{detail_text, full_result_key, summary, DetailLine, Entry, Filter, Ink, Row, RowKind, SubagentRow, ToolRow};
 use crate::monitor::chat_md::{self, LineKind};
+use gilvt_agent::SubagentState;
 use crate::debug_state::rects::{self, RectId};
 use crate::workspace::Workspace;
 
@@ -248,7 +249,7 @@ fn tool(row: &Row, t: &ToolRow, ix: usize, cx: &Ctx) -> AnyElement {
     let key = row.key.clone();
     let anchor = t.anchor;
     let needles = t.needles.clone();
-    let open = t.detail.is_some() || t.sub.as_ref().is_some_and(|s| s.result.is_some());
+    let open = t.detail.is_some() || t.sub.as_ref().is_some_and(|s| s.open);
     // A subagent: 「12s… · 3 步」 while running, 「1m12s · 14 步 · 23k tokens」 after.
     let time = t.timing.label(cx.now);
     let time = match t.sub.as_ref().map(|s| s.header_meta.as_str()).filter(|m| !m.is_empty()) {
@@ -294,7 +295,7 @@ fn tool(row: &Row, t: &ToolRow, ix: usize, cx: &Ctx) -> AnyElement {
             .children(t.error.iter().map(|l| div().child(l.clone())))
     });
     let detail = t.detail.as_ref().map(|lines| detail(lines, ix, cx));
-    let sub = t.sub.as_ref().filter(|_| open).map(|s| subagent_body(&row.key, s, ix, cx));
+    let sub = t.sub.as_ref().filter(|s| s.open).map(|s| subagent_body(&row.key, s, ix, cx));
     div().child(head).children(error).children(detail).children(sub).into_any_element()
 }
 
@@ -318,6 +319,8 @@ fn subagent_body(key: &str, s: &SubagentRow, ix: usize, cx: &Ctx) -> AnyElement 
             let full = full_result_key(key);
             div()
                 .id(("tl-sub-more", ix))
+                .relative()
+                .children(rects::recorder(RectId::TimelineSubMore(ix)))
                 .mt(px(2.))
                 .text_color(k.hint)
                 .cursor_pointer()
@@ -341,12 +344,14 @@ fn subagent_body(key: &str, s: &SubagentRow, ix: usize, cx: &Ctx) -> AnyElement 
             .children(lines)
             .children(more)
     });
+    let waiting = (s.result.is_none() && s.state == SubagentState::Running)
+        .then(|| div().text_color(k.muted).child(crate::i18n::text("运行中，尚无结果", "Running, no result yet")));
     let files = (!s.files.is_empty()).then(|| {
         let rows = s.files.iter().enumerate().map(|(n, path)| {
             let raw = path.to_string_lossy().to_string();
             let cwd = cx.cwd.clone();
             div()
-                .id(("tl-sub-file", ix * 1000 + n))
+                .id(SharedString::from(format!("tl-sub-file-{ix}-{n}")))
                 .relative()
                 .children(rects::recorder(RectId::TimelineSubFile(ix, n)))
                 .truncate()
@@ -364,7 +369,7 @@ fn subagent_body(key: &str, s: &SubagentRow, ix: usize, cx: &Ctx) -> AnyElement 
             .child(div().text_size(px(11.)).text_color(k.muted).child(crate::i18n::text("改过的文件", "Changed files")))
             .children(rows)
     });
-    div().ml(px(38.)).mt(px(2.)).mb(px(6.)).children(result).children(files).into_any_element()
+    div().ml(px(38.)).mt(px(2.)).mb(px(6.)).children(waiting).children(result).children(files).into_any_element()
 }
 
 /// The expanded detail: arguments key by key, then the output; monospace, with a copy button (gpui has no

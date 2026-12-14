@@ -60,6 +60,8 @@ pub enum RectId {
     TimelineSubResult(usize),
     /// Changed file m of the open subagent at timeline item n.
     TimelineSubFile(usize, usize),
+    /// The 「展开全部」 of the folded subagent result at timeline item n.
+    TimelineSubMore(usize),
     /// The n-th timeline filter chip.
     TimelineChip(usize),
     /// Card `cards[n]` of the 「产物」 tab (its index in the model's cards, newest first; a card folded in a
