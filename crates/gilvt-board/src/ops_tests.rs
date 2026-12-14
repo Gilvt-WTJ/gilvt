@@ -151,7 +151,7 @@ fn next_skips_done_tasks_and_non_todo() {
     let (_d, mut b) = new_board();
     assert_eq!(b.next(&proj()).unwrap(), None);
     let t1 = add_task(&mut b, "t1");
-    let a1 = add_change(&mut b, Some(t1), "a1");
+    add_change(&mut b, Some(t1), "a1");
     let t2 = add_task(&mut b, "t2");
     let b1 = add_change(&mut b, Some(t2), "b1");
     let b2 = add_change(&mut b, Some(t2), "b2");
@@ -163,7 +163,6 @@ fn next_skips_done_tasks_and_non_todo() {
     assert_eq!(b.next(&proj()).unwrap(), Some(b2));
     b.apply(&Op::SetStatus { id: b2, status: Status::Dropped, note: None }, None, 4).unwrap();
     assert_eq!(b.next(&proj()).unwrap(), Some(c1));
-    let _ = a1;
     assert_eq!(b.next(&PathBuf::from("/nope")).unwrap(), None);
 }
 
@@ -251,4 +250,20 @@ fn op_json_round_trips_with_op_tag() {
     assert_eq!(serde_json::from_value::<Op>(v).unwrap(), op);
     let add: Op = serde_json::from_str(r#"{"op":"add","project_dir":"/p","title":"t","parent":null}"#).unwrap();
     assert!(matches!(add, Op::Add { task: false, note: None, .. }));
+}
+
+#[test]
+fn note_text_is_trimmed_and_empty_is_rejected() {
+    let (_d, mut b) = new_board();
+    let id = add_change(&mut b, None, "c");
+    assert_eq!(
+        b.apply(&Op::Note { id, text: "  \n".into() }, None, 2).unwrap_err(),
+        BoardError::Invalid("备注不能为空".into())
+    );
+    b.apply(&Op::Note { id, text: "  hi  ".into() }, None, 3).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("   ".into()) }, None, 4).unwrap();
+    let d = b.card_detail(id).unwrap();
+    assert_eq!(d.events.iter().find(|e| e.kind == "note").unwrap().text, "hi");
+    assert_eq!(d.events.last().unwrap().text, "");
+    assert_eq!(d.conclusion, None);
 }

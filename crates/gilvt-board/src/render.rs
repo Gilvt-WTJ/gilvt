@@ -1,8 +1,9 @@
 //! Plain-text and JSON renderings of the board, for the CLI, the SessionStart hook and export.
 
-use crate::query::{task_status, CardDetail, CardView, ProjectView, Snapshot, TaskView};
+use crate::query::{task_status, CardDetail, CardView, EventView, ProjectView, Snapshot, TaskView};
 use crate::timefmt::local_iso_minute;
-use crate::Status;
+use crate::{Board, BoardError, CardId, Status};
+use std::collections::HashMap;
 use serde_json::{json, Value};
 use std::path::Path;
 
@@ -220,9 +221,13 @@ fn mark(s: Status) -> &'static str {
     }
 }
 
-fn export_card(out: &mut Vec<String>, c: &CardView) {
+fn export_card(out: &mut Vec<String>, c: &CardView, events: &HashMap<CardId, Vec<EventView>>) {
     for line in c.notes.lines() {
         out.push(format!("  > {line}"));
+    }
+    for e in events.get(&c.id).into_iter().flatten() {
+        let text = if e.text.is_empty() { String::new() } else { format!(": {}", e.text.replace('\n', " ")) };
+        out.push(format!("  > {} {}{text}", local_iso_minute(e.at), e.kind));
     }
     for l in &c.sessions {
         out.push(format!("  @ {} {} {} {}", l.session.agent, l.session.session_id, l.role, local_iso_minute(l.at)));
@@ -230,7 +235,8 @@ fn export_card(out: &mut Vec<String>, c: &CardView) {
 }
 
 /// Human-readable Markdown of the whole board or one project, for reading, backup or committing.
-pub fn export_markdown(snap: &Snapshot, project: Option<&Path>) -> String {
+pub fn export_markdown(board: &Board, project: Option<&Path>) -> Result<String, BoardError> {
+    let (snap, events) = board.snapshot_with_events()?;
     let mut out: Vec<String> = Vec::new();
     for p in snap.projects.iter().filter(|p| project.is_none_or(|d| p.path == d)) {
         if !out.is_empty() {
@@ -241,10 +247,10 @@ pub fn export_markdown(snap: &Snapshot, project: Option<&Path>) -> String {
         for t in &p.tasks {
             out.push(String::new());
             out.push(format!("## {} #{} {}", mark(task_status(t)), t.card.id, t.card.title));
-            export_card(&mut out, &t.card);
+            export_card(&mut out, &t.card, &events);
             for c in &t.changes {
                 out.push(format!("- {} #{} {}", mark(c.status.unwrap_or(Status::Todo)), c.id, c.title));
-                export_card(&mut out, c);
+                export_card(&mut out, c, &events);
             }
         }
         if !p.loose.is_empty() {
@@ -252,12 +258,12 @@ pub fn export_markdown(snap: &Snapshot, project: Option<&Path>) -> String {
             out.push("## 未分组".into());
             for c in &p.loose {
                 out.push(format!("- {} #{} {}", mark(c.status.unwrap_or(Status::Todo)), c.id, c.title));
-                export_card(&mut out, c);
+                export_card(&mut out, c, &events);
             }
         }
     }
     if out.is_empty() {
-        return String::new();
+        return Ok(String::new());
     }
-    out.join("\n") + "\n"
+    Ok(out.join("\n") + "\n")
 }

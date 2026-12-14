@@ -101,6 +101,39 @@ impl Board {
     /// The whole board, read in one transaction so it is consistent.
     pub fn snapshot(&self) -> Result<Snapshot, BoardError> {
         let tx = self.conn.unchecked_transaction()?;
+        read_snapshot(&tx)
+    }
+
+    /// The snapshot plus every card's events, read in one transaction (for export).
+    pub(crate) fn snapshot_with_events(&self) -> Result<(Snapshot, HashMap<CardId, Vec<EventView>>), BoardError> {
+        let tx = self.conn.unchecked_transaction()?;
+        let snap = read_snapshot(&tx)?;
+        let mut events: HashMap<CardId, Vec<EventView>> = HashMap::new();
+        let mut stmt = tx.prepare("SELECT card_id, at, kind, text, agent, session_id FROM events ORDER BY at, id")?;
+        let rows = stmt.query_map([], |r| {
+            let agent: Option<String> = r.get(4)?;
+            let session_id: Option<String> = r.get(5)?;
+            Ok((
+                r.get::<_, i64>(0)?,
+                EventView {
+                    at: r.get(1)?,
+                    kind: r.get(2)?,
+                    text: r.get(3)?,
+                    session: agent.zip(session_id).map(|(agent, session_id)| SessionRef { agent, session_id }),
+                },
+            ))
+        })?;
+        for row in rows {
+            let (card, e) = row?;
+            events.entry(card).or_default().push(e);
+        }
+        Ok((snap, events))
+    }
+
+}
+
+fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
+    {
         let mut links: HashMap<CardId, Vec<LinkView>> = HashMap::new();
         {
             let mut stmt = tx.prepare("SELECT card_id, agent, session_id, role, at FROM card_sessions ORDER BY at, rowid")?;
@@ -171,7 +204,9 @@ impl Board {
         }
         Ok(Snapshot { projects })
     }
+}
 
+impl Board {
     pub fn card_detail(&self, id: CardId) -> Result<CardDetail, BoardError> {
         let snap = self.snapshot()?;
         for p in &snap.projects {

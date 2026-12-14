@@ -110,16 +110,19 @@ fn export_markdown_matches_spec_format() {
     set(&mut b, c2, Status::Doing);
     add_change(&mut b, None, "零散");
     let snap = b.snapshot().unwrap();
-    let md = export_markdown(&snap, Some(&proj()));
+    let md = export_markdown(&b, Some(&proj())).unwrap();
     let at = crate::timefmt::local_iso_minute(1_800_000_000);
+    let c0 = crate::timefmt::local_iso_minute(100);
+    let c10 = crate::timefmt::local_iso_minute(10);
     let want = format!(
-        "# 项目 proj-a\n  path: {}\n\n## [~] #{t} 项目看板\n  > 第一行\n  > 第二行\n- [x] #{c1} 数据层\n  > 用 SQLite\n  @ claude abc123 done {at}\n- [~] #{c2} 命令行\n\n## 未分组\n- [ ] #{} 零散\n",
+        "# 项目 proj-a\n  path: {}\n\n## [~] #{t} 项目看板\n  > 第一行\n  > 第二行\n  > {c0} created\n- [x] #{c1} 数据层\n  > 用 SQLite\n  > {c0} created\n  > {at} done\n  @ claude abc123 done {at}\n- [~] #{c2} 命令行\n  > {c10} started\n  > {c0} created\n\n## 未分组\n- [ ] #{} 零散\n  > {c0} created\n",
         proj().display(),
         c2 + 1
     );
     assert_eq!(md, want);
-    assert!(export_markdown(&snap, Some(std::path::Path::new("/nope"))).is_empty());
-    assert!(export_markdown(&snap, None).starts_with("# 项目 proj-a\n"));
+    b.apply(&Op::Note { id: c2, text: "进展".into() }, None, 1_800_000_000).unwrap();
+    assert!(export_markdown(&b, None).unwrap().contains(&format!("  > {at} note: 进展\n")));
+    assert!(export_markdown(&b, Some(std::path::Path::new("/nope"))).unwrap().is_empty());
 }
 
 #[test]

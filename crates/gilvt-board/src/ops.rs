@@ -123,6 +123,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
         }
         Op::SetStatus { id, status, note } => {
             let c = card_row(tx, *id)?;
+            let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
             tx.execute(
                 "UPDATE cards SET status = ?1, updated_at = ?2 WHERE id = ?3",
                 params![status.as_str(), now, id],
@@ -133,7 +134,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
                 Status::Done => ("done", Some("done")),
                 Status::Dropped => ("dropped", None),
             };
-            add_event(tx, *id, now, event, note.as_deref().unwrap_or(""), by)?;
+            add_event(tx, *id, now, event, note.unwrap_or(""), by)?;
             if let Some(role) = role {
                 add_link(tx, *id, by, role, now)?;
             }
@@ -141,6 +142,10 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
         }
         Op::Note { id, text } => {
             let c = card_row(tx, *id)?;
+            let text = text.trim();
+            if text.is_empty() {
+                return Err(BoardError::Invalid("备注不能为空".into()));
+            }
             add_event(tx, *id, now, "note", text, by)?;
             touch(tx, *id, now)?;
             Ok(Applied { ids: vec![*id], project: c.project })
