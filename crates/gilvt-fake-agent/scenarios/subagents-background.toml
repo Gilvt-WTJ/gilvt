@@ -1,4 +1,4 @@
-description = "Subagent status (AJ2, AJ3): one background subagent (three steps, 20 s). The parent's turn ends right after launching it; the subagent finishes while the session is idle at the prompt."
+description = "Subagent status (AJ2, AJ3): one background subagent (three steps, 20 s). The parent thinks for 3 s after launching it (AJ3: thinking · 1 subagent), then its turn ends; the subagent finishes while the session is idle at the prompt."
 agent = "claude"
 
 [[step]]
@@ -24,6 +24,10 @@ tool = "Write"
 input = { file_path = "{cwd}/TEST-REPORT.md", content = "# Tests\n\n212 passed\n" }
 result = "File created successfully"
 writes = [{ path = "{cwd}/TEST-REPORT.md", content = "# Tests\n\n212 passed\n" }]
+
+[[step]]
+thinking = "The suite is running in the background; summarize for the user."
+ms = 3000
 
 [[step]]
 reply = "The test suite is running in the background; I'll report when it finishes."

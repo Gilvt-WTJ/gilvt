@@ -12,6 +12,8 @@ type   "mkdir -p ~/work/aj6/src && cd -P ~/work/aj6 && clear\n"
 wait   windows[0].tabs[0].panes[0].cwd contains "/work/aj6"
 type   'claude @scenario:subagents-parallel\n'
 wait   windows[0].sidebar.rows[?section=="project:aj6"].status == "idle" && windows[0].inspector.rows[?kind=="subagent"] exists count=2 timeout=40s
+# 点行是切换展开：先确认它是收起的（默认收起），点一下才是展开
+wait   windows[0].inspector.rows[?label contains "Fix the lexer"].result_rect == null timeout=3s
 click  'rect(windows[0].inspector.rows[?label contains "Fix the lexer"])'
 wait   windows[0].inspector.rows[?label contains "Fix the lexer"].result_rect != null timeout=5s
 assert windows[0].inspector.rows[?label contains "Fix the lexer"].more_rect == null
