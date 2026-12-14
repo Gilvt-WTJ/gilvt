@@ -304,3 +304,23 @@ fn set_subagents_updates_known_sessions_only() {
     assert_eq!(d.reg.set_subagents(&k, load, true, later), vec![], "same load");
     assert_eq!(d.session(&k).updated, now);
 }
+
+#[test]
+fn session_end_clears_the_subagent_counts() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "s");
+    d.hook(Some(1), CLAUDE, &payload("s", "UserPromptSubmit", json!({"prompt": "go"})));
+    let load = SubagentLoad { running: 2, background_running: 1, only_waiting: true };
+    let now = d.tick();
+    d.reg.set_subagents(&k, load, true, now);
+    assert_eq!(d.session(&k).subagents_running, 2);
+    d.hook(Some(1), CLAUDE, &payload("s", "SessionEnd", json!({})));
+    assert_eq!(d.session(&k).status, Status::Ended);
+    assert_eq!(d.session(&k).subagents_running, 0);
+    assert_eq!(d.session(&k).background_tasks, 0);
+    let load = SubagentLoad { running: 1, background_running: 0, only_waiting: true };
+    let now = d.tick();
+    d.reg.set_subagents(&k, load, true, now);
+    assert_eq!(d.session(&k).status, Status::Ended);
+    assert_eq!(d.session(&k).subagents_running, 0);
+}

@@ -197,7 +197,7 @@ pub fn status_group(s: &Session) -> usize {
     match &s.status {
         _ if s.needs_you() => 0,
         Status::Error { .. } => 1,
-        st if st.is_running() || s.background_tasks > 0 => 2,
+        st if st.is_running() => 2,
         _ if s.unseen_done => 3,
         _ => 4,
     }
@@ -246,16 +246,21 @@ pub fn status_line(s: &Session) -> (Tone, String) {
         }
         Status::Error { message } => (Tone::Error, join(t("✕ 出错", "✕ Error"), message)),
         Status::Ended => (Tone::Muted, t("已结束", "Ended").into()),
-        _ if s.background_tasks > 0 => {
-            let text = if crate::i18n::current() == crate::i18n::Language::English {
-                format!("● Background tasks running · {} tasks", s.background_tasks)
+        Status::Waiting { subagents } => (
+            Tone::Running,
+            if crate::i18n::english() {
+                format!("● Waiting on {subagents} subagents")
             } else {
-                format!("● 后台任务运行中 · {} 个后台任务", s.background_tasks)
-            };
-            (Tone::Running, text)
+                format!("● 等待 {subagents} 个 subagents")
+            },
+        ),
+        Status::Thinking => (
+            Tone::Running,
+            with_subagents(s, t("● 思考中", "● Thinking").into()),
+        ),
+        Status::Tool { label } => {
+            (Tone::Running, with_subagents(s, join(t("● 执行中", "● Running"), label)))
         }
-        Status::Thinking | Status::Waiting { .. } => (Tone::Running, t("● 思考中", "● Thinking").into()),
-        Status::Tool { label } => (Tone::Running, join(t("● 执行中", "● Running"), label)),
         Status::Idle if s.unseen_done => {
             let took = s
                 .last_turn
@@ -270,6 +275,19 @@ pub fn status_line(s: &Session) -> (Tone, String) {
     }
 }
 
+/// 「{原状态} · {n} 个 subagents」: the subagents running alongside a working main session.
+pub fn with_subagents(s: &Session, line: String) -> String {
+    let n = s.subagents_running;
+    if n == 0 || !s.is_live() {
+        return line;
+    }
+    if crate::i18n::english() {
+        format!("{line} · {n} subagents")
+    } else {
+        format!("{line} · {n} 个 subagents")
+    }
+}
+
 fn join(head: &str, detail: &str) -> String {
     let detail = detail.lines().next().unwrap_or("").trim();
     if detail.is_empty() { head.to_string() } else { format!("{head} · {detail}") }
@@ -279,7 +297,7 @@ fn join(head: &str, detail: &str) -> String {
 fn time_label(s: &Session, now: Instant, clock: &dyn Fn(Instant) -> String) -> String {
     match (&s.status, s.waiting_since) {
         (st, Some(since)) if st.needs_you() => duration_label(now.saturating_duration_since(since)),
-        (st, _) if st.is_running() || (s.is_live() && s.background_tasks > 0) => {
+        (st, _) if st.is_running() => {
             crate::i18n::text("执行中", "Running").into()
         }
         _ => clock(s.updated),

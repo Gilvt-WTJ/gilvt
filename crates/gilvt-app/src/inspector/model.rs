@@ -7,7 +7,7 @@ use std::time::{Duration, Instant, SystemTime};
 use gilvt_agent::{AgentKind, PaneId, PlanItem, PlanState, Session, Status, Turn};
 
 use crate::agents::TimelineView;
-use crate::sidebar::model::{duration_label, meter, status_line, Meter, Tone};
+use crate::sidebar::model::{duration_label, meter, status_line, with_subagents, Meter, Tone};
 
 pub const MIN_WIDTH: f32 = 240.;
 pub const MAX_WIDTH: f32 = 560.;
@@ -160,16 +160,17 @@ pub fn card_status(s: &Session) -> (Tone, String) {
         Status::NeedsApproval { .. }
         | Status::Asking { .. }
         | Status::Error { .. }
-        | Status::Ended => status_line(s),
-        Status::Thinking | Status::Waiting { .. } => (
+        | Status::Ended
+        | Status::Waiting { .. } => status_line(s),
+        Status::Thinking => (
             Tone::Running,
-            crate::i18n::text("● 思考中", "● Thinking").into(),
+            with_subagents(s, crate::i18n::text("● 思考中", "● Thinking").into()),
         ),
         Status::Tool { label } => {
             let tool = label.split('(').next().unwrap_or("").trim();
             (
                 Tone::Running,
-                with_detail(crate::i18n::text("● 执行工具", "● Running tool"), tool),
+                with_subagents(s, with_detail(crate::i18n::text("● 执行工具", "● Running tool"), tool)),
             )
         }
         Status::Idle if s.unseen_done => {

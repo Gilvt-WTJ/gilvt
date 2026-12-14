@@ -513,7 +513,7 @@ fn agent_card(a: &AgentIn, now: Instant, wall: SystemTime) -> AgentCard {
     let (tone, status) = status_line(s);
     // In a turn (working, waiting for you, or background tasks still running) → 本轮 so far; else the last
     // turn's length.
-    let in_turn = s.is_live() && (s.status.is_running() || s.needs_you() || s.background_tasks > 0);
+    let in_turn = s.is_live() && (s.status.is_running() || s.needs_you());
     let elapsed = match s.turn_started {
         Some(t) if in_turn => Some(duration_label(now.saturating_duration_since(t))),
         _ => s.last_turn.map(|d| took_label(d)),

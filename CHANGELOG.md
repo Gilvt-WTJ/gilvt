@@ -7,6 +7,10 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+### Fixed
+
+- 主 session 等待 subagents 时左栏不再显示空闲或一直思考中，改为「等待 N 个 subagents」；干活时附带正在运行的 subagent 数。
+
 ## [0.7.0] - 2026-12-06
 
 ### Added

@@ -34,7 +34,7 @@ pub fn session_mark(s: &Session) -> Option<Mark> {
         Status::Ended => None,
         _ if s.needs_you() => Some(Mark::NeedsYou),
         Status::Error { .. } => Some(Mark::Error),
-        st if st.is_running() || s.background_tasks > 0 => Some(Mark::Running),
+        st if st.is_running() => Some(Mark::Running),
         _ if s.unseen_done => Some(Mark::Done),
         _ => None,
     }
@@ -113,9 +113,7 @@ mod tests {
         let mut done = s(Status::Idle);
         done.unseen_done = true;
         assert_eq!(session_mark(&done), Some(Mark::Done));
-        let mut bg = s(Status::Idle);
-        bg.background_tasks = 1;
-        assert_eq!(session_mark(&bg), Some(Mark::Running), "后台任务运行中");
+        assert_eq!(session_mark(&s(Status::Waiting { subagents: 2 })), Some(Mark::Running), "等待 subagents");
         let mut ended = s(Status::Ended);
         ended.unseen_done = true;
         assert_eq!(session_mark(&ended), None);

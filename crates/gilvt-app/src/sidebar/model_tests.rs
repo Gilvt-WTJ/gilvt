@@ -112,13 +112,13 @@ fn markers_and_context_meter() {
     let mut s = session(AgentKind::Claude, "a", Status::Thinking, t0);
     s.lite = true;
     s.muted = true;
-    s.background_tasks = 2;
+    s.subagents_running = 2;
     s.context = Some((170_000, None));
     let mut it = item(&s, "p");
     it.current = true;
     let r = &build(&[it], &[], &SidebarState::default(), t0, &clock).sections[0].rows[0];
     assert!(r.lite && r.muted && r.current);
-    assert_eq!(r.status, "● 后台任务运行中 · 2 个后台任务");
+    assert_eq!(r.status, "● 思考中 · 2 个 subagents");
     assert_eq!(r.context, Some((0.85, Meter::Warn)));
     s.context = Some((950, Some(1000)));
     s.name.clear();
@@ -484,4 +484,27 @@ fn with_summaries_fills_rows() {
 fn window_label_follows_the_language() {
     assert_eq!(window_label(2), "窗口 2");
     assert_eq!(crate::i18n::with_language(crate::i18n::Language::English, || window_label(2)), "Window 2");
+}
+
+#[test]
+fn waiting_on_subagents_status_line() {
+    use crate::i18n::{with_language, Language};
+    let t0 = Instant::now();
+    let mut s = session(AgentKind::Claude, "a", Status::Waiting { subagents: 3 }, t0);
+    s.subagents_running = 3;
+    assert_eq!(status_line(&s), (Tone::Running, "● 等待 3 个 subagents".into()));
+    assert_eq!(with_language(Language::English, || status_line(&s)).1, "● Waiting on 3 subagents");
+    assert_eq!(status_group(&s), 2);
+    s.status = Status::Thinking;
+    s.subagents_running = 2;
+    assert_eq!(status_line(&s).1, "● 思考中 · 2 个 subagents");
+    assert_eq!(with_language(Language::English, || status_line(&s)).1, "● Thinking · 2 subagents");
+    s.status = Status::Tool { label: "Bash(ls)".into() };
+    assert_eq!(status_line(&s).1, "● 执行中 · Bash(ls) · 2 个 subagents");
+    assert_eq!(with_language(Language::English, || status_line(&s)).1, "● Running · Bash(ls) · 2 subagents");
+    s.status = Status::Ended;
+    assert_eq!(status_line(&s).1, "已结束");
+    s.status = Status::Idle;
+    s.background_tasks = 2;
+    assert_eq!(status_line(&s).1, "空闲 · 等你输入", "no more 后台任务 branch");
 }

@@ -228,6 +228,9 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
             s.turn_started = None;
             s.turn_ended = false;
             s.hook_background = 0;
+            s.load = SubagentLoad::default();
+            s.background_tasks = 0;
+            s.subagents_running = 0;
         }
         Event::PromptSubmit { text } => {
             if s.auto_name.is_empty() {
@@ -365,6 +368,13 @@ fn running(s: &Session) -> usize {
 /// Applies the ledger's subagent load (spec §2): waiting on subagents is a status of its own, below
 /// approvals and questions. Called after every event with the latest load, and on each new load.
 pub(crate) fn settle_subagents(s: &mut Session, load: SubagentLoad, pane_visible: bool, now: Instant) {
+    if s.status == Status::Ended {
+        // An ended session runs nothing, whatever a late ledger load says.
+        s.load = SubagentLoad::default();
+        s.background_tasks = 0;
+        s.subagents_running = 0;
+        return;
+    }
     s.load = load;
     if load.background_running > 0 {
         // The ledger has caught up with the Stop hook.

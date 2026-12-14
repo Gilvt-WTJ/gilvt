@@ -269,9 +269,8 @@ fn agent_card_elapsed_counts_while_waiting_in_a_turn() {
         let Card::Agent(c) = &m.groups[0].cards[0] else { panic!() };
         assert_eq!(c.elapsed.as_deref(), Some("2 分钟"), "{:?}", s.status);
     }
-    // Background tasks after the turn's end: the session is still working on it.
-    let mut s = session("bg", Status::Idle, now);
-    s.background_tasks = 1;
+    // Waiting on subagents after the turn's end: the session is still working on it.
+    let mut s = session("bg", Status::Waiting { subagents: 1 }, now);
     s.turn_started = Some(now - Duration::from_secs(180));
     s.last_turn = Some(Duration::from_secs(5));
     let m = build(&[agent(&s)], &[], &MonitorUi::default(), now, wall(), None);
