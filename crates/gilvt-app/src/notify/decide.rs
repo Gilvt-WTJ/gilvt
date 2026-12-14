@@ -105,7 +105,7 @@ enum Phase {
 fn phase(s: &Status) -> Phase {
     match s {
         Status::Idle => Phase::Idle,
-        Status::Thinking | Status::Tool { .. } => Phase::Running,
+        Status::Thinking | Status::Tool { .. } | Status::Waiting { .. } => Phase::Running,
         Status::NeedsApproval { .. } => Phase::Approval,
         Status::Asking { .. } => Phase::Question,
         Status::Error { .. } => Phase::Error,

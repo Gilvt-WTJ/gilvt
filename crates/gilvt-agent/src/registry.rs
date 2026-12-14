@@ -5,7 +5,8 @@ use std::time::Instant;
 
 use crate::event::{AgentKind, Event, HookMeta};
 use crate::host::Host;
-use crate::status::{session_name, step, PaneId, Session, SessionKey, Status};
+use crate::status::{session_name, settle_subagents, step, PaneId, Session, SessionKey, Status};
+use crate::timeline::SubagentLoad;
 use crate::store::Store;
 
 /// What changed, for the UI / notifier.
@@ -86,6 +87,26 @@ impl Registry {
             changed |= step(s, event, pane_visible, now);
         }
         change_of(s, false, was_live, changed).into_iter().collect()
+    }
+
+    /// The session's ledger load, from each published timeline snapshot: sets 「等待 N 个 subagents」 and the
+    /// running / background counts (see `settle_subagents`).
+    pub fn set_subagents(
+        &mut self,
+        key: &SessionKey,
+        load: SubagentLoad,
+        pane_visible: bool,
+        now: Instant,
+    ) -> Vec<Change> {
+        let Some(i) = self.index(key) else { return Vec::new() };
+        let s = &mut self.sessions[i];
+        let before = s.clone();
+        settle_subagents(s, load, pane_visible, now);
+        let changed = *s != before;
+        if changed {
+            s.updated = now;
+        }
+        changed.then(|| Change::Updated(key.clone())).into_iter().collect()
     }
 
     /// The first real prompt of the session's history (its transcript as it was when gilvt started watching):

@@ -91,7 +91,8 @@ pub fn editor_compare(compare: Option<&Compare>, pane: PaneId, rect: &dyn Fn(Rec
 /// The status names of the snapshot (one per `Status` variant).
 pub fn status_name(status: &Status) -> &'static str {
     match status {
-        Status::Thinking => "thinking",
+        // Task 4 gives `Waiting` its own name.
+        Status::Thinking | Status::Waiting { .. } => "thinking",
         Status::Tool { .. } => "running_tool",
         Status::NeedsApproval { .. } => "awaiting_approval",
         Status::Asking { .. } => "awaiting_answer",
@@ -108,7 +109,7 @@ pub fn status_detail(status: &Status) -> String {
         Status::NeedsApproval { action } => action,
         Status::Asking { question } => question,
         Status::Error { message } => message,
-        Status::Thinking | Status::Idle | Status::Ended => return String::new(),
+        Status::Thinking | Status::Waiting { .. } | Status::Idle | Status::Ended => return String::new(),
     };
     text.lines().next().unwrap_or("").trim().to_string()
 }

@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use crate::event::{AgentKind, Event};
 use crate::host::Host;
 use crate::summary::{first_line, tool_label, truncate_chars};
+use crate::timeline::SubagentLoad;
 
 /// Longest automatic session name, in chars (an ellipsis is added when cut).
 pub const NAME_MAX: usize = 40;
@@ -25,6 +26,10 @@ pub enum Status {
     Tool {
         label: String,
     },
+    /// 等待 N 个 subagents: the main agent is doing nothing but wait on its running subagents.
+    Waiting {
+        subagents: usize,
+    },
     NeedsApproval {
         action: String,
     },
@@ -43,9 +48,9 @@ impl Status {
         matches!(self, Status::NeedsApproval { .. } | Status::Asking { .. })
     }
 
-    /// Working on a turn (thinking or running a tool).
+    /// Working on a turn (thinking, running a tool, or waiting on subagents).
     pub fn is_running(&self) -> bool {
-        matches!(self, Status::Thinking | Status::Tool { .. })
+        matches!(self, Status::Thinking | Status::Tool { .. } | Status::Waiting { .. })
     }
 }
 
@@ -71,8 +76,11 @@ pub struct Session {
     pub muted: bool,
     /// 精简模式: no hooks seen, status inferred from the transcript alone.
     pub lite: bool,
-    /// > 0 → 「后台任务运行中」
+    /// Background subagents still running (non-zero: 「后台任务运行中」), from the ledger (the Stop hook's
+    /// count stands in until the ledger sees them).
     pub background_tasks: usize,
+    /// Subagents running, in any status (the ledger's count).
+    pub subagents_running: usize,
     /// 完成未看: a turn ended while the pane was not visible.
     pub unseen_done: bool,
     /// When the session entered NeedsApproval / Asking.
@@ -91,6 +99,12 @@ pub struct Session {
     pub updated: Instant,
     pub(crate) auto_name: String,
     pub(crate) last_message_id: Option<String>,
+    /// The latest ledger load (`Registry::set_subagents`).
+    pub(crate) load: SubagentLoad,
+    /// Background tasks the Stop hook reported, until the ledger reports some itself.
+    pub(crate) hook_background: usize,
+    /// The turn's TurnEnd arrived while subagents kept it waiting.
+    pub(crate) turn_ended: bool,
 }
 
 impl Session {
@@ -107,6 +121,7 @@ impl Session {
             muted: false,
             lite: false,
             background_tasks: 0,
+            subagents_running: 0,
             unseen_done: false,
             waiting_since: None,
             pending_approvals: 0,
@@ -117,6 +132,9 @@ impl Session {
             updated: now,
             auto_name: String::new(),
             last_message_id: None,
+            load: SubagentLoad::default(),
+            hook_background: 0,
+            turn_ended: false,
         }
     }
 
@@ -186,6 +204,7 @@ fn apply(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) {
         return;
     }
     transition(s, event, pane_visible, now);
+    settle_subagents(s, s.load, pane_visible, now);
     if !matches!(s.status, Status::NeedsApproval { .. }) {
         s.pending_approvals = 0;
     }
@@ -207,6 +226,8 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
             s.status = Status::Ended;
             s.waiting_since = None;
             s.turn_started = None;
+            s.turn_ended = false;
+            s.hook_background = 0;
         }
         Event::PromptSubmit { text } => {
             if s.auto_name.is_empty() {
@@ -217,6 +238,8 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
             }
             s.status = Status::Thinking;
             s.turn_started = Some(now);
+            s.turn_ended = false;
+            s.hook_background = 0;
             s.waiting_since = None;
             s.unseen_done = false;
         }
@@ -226,6 +249,7 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
                 s.turn_started.get_or_insert(now);
             }
         }
+        // Other calls still open on subagents: `settle_subagents` puts the wait back.
         Event::ToolEnd { .. } => {
             if s.status.needs_you() || matches!(s.status, Status::Tool { .. }) {
                 resume(s);
@@ -273,6 +297,7 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
                 s.turn_started = None;
                 s.last_turn = None;
                 s.waiting_since = None;
+                s.turn_ended = false;
             }
         }
         Event::Error { message } => {
@@ -289,8 +314,8 @@ fn transition(s: &mut Session, event: &Event, pane_visible: bool, now: Instant) 
                 s.model = Some(name.clone());
             }
         }
-        Event::SubagentStart => {}
-        Event::SubagentStop => s.background_tasks = s.background_tasks.saturating_sub(1),
+        // The ledger counts subagents (`Registry::set_subagents`).
+        Event::SubagentStart | Event::SubagentStop => {}
     }
 }
 
@@ -301,22 +326,70 @@ fn resume(s: &mut Session) {
 }
 
 fn turn_end(s: &mut Session, background_tasks: usize, pane_visible: bool, now: Instant) {
-    s.background_tasks = background_tasks;
     s.waiting_since = None;
-    if background_tasks > 0 {
-        // Still working: the background tasks will wake the session up.
-        if !s.status.is_running() {
-            s.status = Status::Thinking;
+    // The Stop hook's count is an accelerator: the ledger may not have seen the background agents yet.
+    if s.load.background_running == 0 {
+        s.hook_background = background_tasks;
+    }
+    if background(s) > 0 || (s.load.only_waiting && s.load.running > 0) {
+        // Still waiting: `settle_subagents` ends the turn once the subagents are done.
+        if !matches!(s.status, Status::Error { .. }) {
+            s.status = Status::Waiting { subagents: running(s) };
+            s.turn_ended = true;
         }
         return;
     }
+    finish_turn(s, pane_visible, now);
+}
+
+/// Background subagents running: the ledger's count, or the Stop hook's until the ledger reports any.
+fn background(s: &Session) -> usize {
+    s.load.background_running.max(s.hook_background)
+}
+
+fn running(s: &Session) -> usize {
+    s.load.running.max(background(s))
+}
+
+/// Applies the ledger's subagent load (spec §2): waiting on subagents is a status of its own, below
+/// approvals and questions. Called after every event with the latest load, and on each new load.
+pub(crate) fn settle_subagents(s: &mut Session, load: SubagentLoad, pane_visible: bool, now: Instant) {
+    s.load = load;
+    if load.background_running > 0 {
+        // The ledger has caught up with the Stop hook.
+        s.hook_background = 0;
+    }
+    s.background_tasks = background(s);
+    s.subagents_running = running(s);
+    if s.status.needs_you() || matches!(s.status, Status::Error { .. } | Status::Ended) {
+        return;
+    }
+    let waits = (load.only_waiting && load.running > 0) || (s.turn_ended && s.background_tasks > 0);
+    if waits {
+        s.status = Status::Waiting { subagents: s.subagents_running };
+        s.waiting_since = None;
+    } else if matches!(s.status, Status::Waiting { .. }) {
+        if s.turn_started.is_some() && !s.turn_ended {
+            s.status = Status::Thinking;
+        } else {
+            finish_turn(s, pane_visible, now);
+        }
+    }
+}
+
+/// The turn is over: idle, its duration recorded, 完成未看 when the pane is hidden.
+fn finish_turn(s: &mut Session, pane_visible: bool, now: Instant) {
+    s.turn_ended = false;
     let in_turn = s.status != Status::Idle || s.turn_started.is_some();
     if matches!(s.status, Status::Error { .. }) || !in_turn {
         // A duplicate (a reply split over several records) or the Stop after an error.
         return;
     }
     s.status = Status::Idle;
-    s.last_turn = s.turn_started.take().map(|t| now.saturating_duration_since(t));
+    // A wait the ledger reported after the turn had ended keeps that turn's duration.
+    if let Some(t) = s.turn_started.take() {
+        s.last_turn = Some(now.saturating_duration_since(t));
+    }
     s.unseen_done = !pane_visible;
 }
 

@@ -262,7 +262,7 @@ impl Run {
 pub fn short(s: &Status) -> String {
     match s {
         Status::Idle => "idle".into(),
-        Status::Thinking => "thinking".into(),
+        Status::Thinking | Status::Waiting { .. } => "thinking".into(),
         Status::Tool { label } => format!("tool:{label}"),
         Status::NeedsApproval { action } => format!("approval:{action}"),
         Status::Asking { question } => format!("asking:{question}"),

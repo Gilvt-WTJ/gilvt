@@ -254,7 +254,7 @@ pub fn status_line(s: &Session) -> (Tone, String) {
             };
             (Tone::Running, text)
         }
-        Status::Thinking => (Tone::Running, t("● 思考中", "● Thinking").into()),
+        Status::Thinking | Status::Waiting { .. } => (Tone::Running, t("● 思考中", "● Thinking").into()),
         Status::Tool { label } => (Tone::Running, join(t("● 执行中", "● Running"), label)),
         Status::Idle if s.unseen_done => {
             let took = s

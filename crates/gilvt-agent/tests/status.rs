@@ -5,7 +5,7 @@ mod common;
 use std::time::Duration;
 
 use common::{hooks, key, lines, payload, Driver};
-use gilvt_agent::{AgentKind, Change, Status};
+use gilvt_agent::{AgentKind, Change, Status, SubagentLoad};
 use serde_json::json;
 
 const CLAUDE: AgentKind = AgentKind::Claude;
@@ -16,16 +16,31 @@ fn tool(label: &str) -> Status {
     Status::Tool { label: label.into() }
 }
 
+fn waiting(subagents: usize) -> Status {
+    Status::Waiting { subagents }
+}
+
+fn load(running: usize, background_running: usize, only_waiting: bool) -> SubagentLoad {
+    SubagentLoad { running, background_running, only_waiting }
+}
+
 /// The captured Claude run: prompt → tools → Agent launched in the background → Stop with a background
-/// task → the subagent's own hooks → SubagentStop → SessionEnd.
+/// task → the subagent's own hooks → SubagentStop → SessionEnd. The ledger's loads are fed as the app would
+/// after the Stop and after the SubagentStop.
 #[test]
 fn claude_run_with_a_background_agent() {
     let mut d = Driver::new();
     let k = key(CLAUDE, RUN1);
     let mut statuses = Vec::new();
     let mut changes = Vec::new();
-    for (_, p) in hooks("claude/hooks-run1.jsonl") {
+    for (i, (_, p)) in hooks("claude/hooks-run1.jsonl").into_iter().enumerate() {
         changes.push(d.hook(Some(7), CLAUDE, &p));
+        let now = d.now();
+        match i {
+            10 => d.reg.set_subagents(&k, load(1, 1, true), true, now),
+            13 => d.reg.set_subagents(&k, load(0, 0, false), true, now),
+            _ => vec![],
+        };
         let s = d.session(&k);
         statuses.push((s.status.clone(), s.background_tasks));
     }
@@ -40,11 +55,12 @@ fn claude_run_with_a_background_agent() {
         (tool("Agent(Read out.txt file contents)"), 0),
         (tool("Agent(Read out.txt file contents)"), 0),
         (Status::Thinking, 0),
-        // Stop with a background task: still running, 「后台任务运行中」.
-        (Status::Thinking, 1),
-        (Status::Thinking, 1),
-        (Status::Thinking, 1),
-        (Status::Thinking, 0),
+        // Stop with a background task: waiting on it, 「后台任务运行中」.
+        (waiting(1), 1),
+        (waiting(1), 1),
+        (waiting(1), 1),
+        // The ledger sees it finish: the turn is over.
+        (Status::Idle, 0),
         (Status::Ended, 0),
     ];
     assert_eq!(statuses, expected);
@@ -115,7 +131,7 @@ fn task_notification_prompt_is_not_a_new_turn() {
         d.hook(Some(1), CLAUDE, p);
     }
     let before = d.session(&k).clone();
-    assert_eq!((before.status.clone(), before.background_tasks), (Status::Thinking, 1));
+    assert_eq!((before.status.clone(), before.background_tasks), (waiting(1), 1));
     // The prompt Claude Code submits when the background agent finishes (text from the captured transcript).
     let wake = lines("claude/transcript-run1.jsonl")
         .iter()
@@ -129,7 +145,7 @@ fn task_notification_prompt_is_not_a_new_turn() {
     let after = d.session(&k);
     assert_eq!(after.turn_started, before.turn_started);
     assert_eq!(after.name, before.name);
-    assert_eq!(after.status, Status::Thinking);
+    assert_eq!(after.status, waiting(1));
 }
 
 #[test]
@@ -410,4 +426,98 @@ fn claude_interactive_rejections_are_seen_in_the_transcript() {
     assert_eq!(run(&mut d, &[], &transcript[14..]), Status::Idle);
     assert_eq!(d.session(&k).name, "Reply with the single word ok.");
     assert_eq!(d.session(&k).model.as_deref(), Some("claude-haiku-4-5-20251001"));
+}
+
+#[test]
+fn parallel_foreground_counts_down() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "p");
+    d.hook(Some(1), CLAUDE, &payload("p", "UserPromptSubmit", json!({"prompt": "fan out"})));
+    let now = d.tick();
+    assert_eq!(d.reg.set_subagents(&k, load(3, 0, true), true, now), vec![Change::Updated(k.clone())]);
+    assert_eq!(d.session(&k).status, waiting(3));
+    assert!(d.session(&k).status.is_running());
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(2, 0, true), true, now);
+    assert_eq!((d.session(&k).status.clone(), d.session(&k).subagents_running), (waiting(2), 2));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(0, 0, false), true, now);
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.subagents_running), (Status::Thinking, 0));
+    assert!(s.turn_started.is_some());
+    let now = d.tick();
+    assert_eq!(d.reg.set_subagents(&k, load(0, 0, false), true, now), vec![], "same load, nothing changes");
+}
+
+#[test]
+fn background_finishes_after_turn_end() {
+    for visible in [true, false] {
+        let mut d = Driver::new();
+        d.visible = visible;
+        let k = key(CODEX, "b");
+        d.hook(Some(1), CODEX, &payload("b", "UserPromptSubmit", json!({"prompt": "spawn"})));
+        let started = d.now();
+        // The subagent was spawned in the background during the turn; the turn ends with it running.
+        let now = d.tick();
+        d.reg.set_subagents(&k, load(1, 1, false), visible, now);
+        assert_eq!(d.session(&k).status, Status::Thinking);
+        d.hook(Some(1), CODEX, &payload("b", "Stop", json!({})));
+        let now = d.tick();
+        d.reg.set_subagents(&k, load(1, 1, true), visible, now);
+        let s = d.session(&k);
+        assert_eq!((s.status.clone(), s.background_tasks, s.unseen_done), (waiting(1), 1, false));
+        d.secs += 10;
+        let now = d.tick();
+        d.reg.set_subagents(&k, load(0, 0, false), visible, now);
+        let s = d.session(&k);
+        assert_eq!((s.status.clone(), s.background_tasks), (Status::Idle, 0));
+        assert_eq!(s.unseen_done, !visible);
+        assert_eq!(s.last_turn, Some(now - started));
+        assert_eq!(s.turn_started, None);
+    }
+}
+
+#[test]
+fn working_while_background_runs() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "w");
+    d.hook(Some(1), CLAUDE, &payload("w", "UserPromptSubmit", json!({"prompt": "go"})));
+    d.hook(Some(1), CLAUDE, &payload("w", "PreToolUse", json!({"tool_name": "Bash", "tool_input": {"command": "ls"}})));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(2, 2, false), true, now);
+    let s = d.session(&k);
+    assert_eq!((s.status.clone(), s.subagents_running, s.background_tasks), (tool("Bash(ls)"), 2, 2));
+}
+
+#[test]
+fn approval_beats_waiting() {
+    let mut d = Driver::new();
+    let k = key(CLAUDE, "a");
+    d.hook(Some(1), CLAUDE, &payload("a", "UserPromptSubmit", json!({"prompt": "go"})));
+    d.hook(Some(1), CLAUDE, &payload("a", "PreToolUse", json!({"tool_name": "Task", "tool_input": {"description": "dig"}})));
+    d.hook(Some(1), CLAUDE, &payload("a", "Notification", json!({"notification_type": "permission_prompt", "message": "needs permission"})));
+    assert!(matches!(d.session(&k).status, Status::NeedsApproval { .. }));
+    // The ledger counts the parent's pending (awaiting approval) Task call as running.
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(1, 0, true), true, now);
+    let s = d.session(&k);
+    assert!(matches!(s.status, Status::NeedsApproval { .. }), "{:?}", s.status);
+    assert_eq!(s.subagents_running, 1);
+}
+
+#[test]
+fn ledger_catching_up_after_turn_end_keeps_the_turn_duration() {
+    let mut d = Driver::new();
+    let k = key(CODEX, "late");
+    d.hook(Some(1), CODEX, &payload("late", "UserPromptSubmit", json!({"prompt": "spawn"})));
+    d.secs += 5;
+    d.hook(Some(1), CODEX, &payload("late", "Stop", json!({})));
+    let turn = d.session(&k).last_turn;
+    assert!(turn.is_some());
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(1, 1, true), true, now);
+    assert_eq!(d.session(&k).status, waiting(1));
+    let now = d.tick();
+    d.reg.set_subagents(&k, load(0, 0, false), true, now);
+    assert_eq!((d.session(&k).status.clone(), d.session(&k).last_turn), (Status::Idle, turn));
 }

@@ -25,6 +25,8 @@ pub fn status_label(status: &Status) -> String {
         Status::Thinking => text("思考中", "Thinking").into(),
         Status::Tool { label } if english() => format!("Running {label}"),
         Status::Tool { label } => format!("执行 {label}"),
+        Status::Waiting { subagents } if english() => format!("Waiting for {subagents} subagents"),
+        Status::Waiting { subagents } => format!("等待 {subagents} 个 subagents"),
         Status::NeedsApproval { .. } => text("等待授权", "Waiting for approval").into(),
         Status::Asking { .. } => text("在问你", "Asking you").into(),
         Status::Idle => text("空闲", "Idle").into(),

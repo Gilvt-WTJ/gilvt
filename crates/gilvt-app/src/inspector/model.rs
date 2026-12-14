@@ -161,7 +161,7 @@ pub fn card_status(s: &Session) -> (Tone, String) {
         | Status::Asking { .. }
         | Status::Error { .. }
         | Status::Ended => status_line(s),
-        Status::Thinking => (
+        Status::Thinking | Status::Waiting { .. } => (
             Tone::Running,
             crate::i18n::text("● 思考中", "● Thinking").into(),
         ),
