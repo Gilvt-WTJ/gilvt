@@ -558,6 +558,8 @@ fn section_header(i: usize, s: &Section, k: &Colors, cx: &mut Context<Workspace>
             let project = b.project;
             div()
                 .id(("sidebar-board-progress", i))
+                .relative()
+                .children(rects::recorder(RectId::SidebarBoardProgress(i)))
                 .ml_auto()
                 .text_color(k.place)
                 .cursor(CursorStyle::PointingHand)

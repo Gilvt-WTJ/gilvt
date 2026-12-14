@@ -12,6 +12,7 @@ use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedStr
 
 use super::detail_model::{event_label, Detail, DetailBody, LiveSession};
 use super::{BoardPane, Editing};
+use crate::debug_state::rects::{self, RectId};
 use crate::pane_tree::PaneId;
 use crate::theme::{hsla, AppSettings};
 use crate::workspace::Workspace;
@@ -152,8 +153,8 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
             if live.is_empty() && gone.is_empty() {
                 s = s.child(div().text_color(k.faint).child(t("还没有会话在做这一站", "No session is on this station yet")));
             }
-            for l in live {
-                s = s.child(session_card(l, &k, &mono, cx));
+            for (i, l) in live.iter().enumerate() {
+                s = s.child(session_card(i, l, &k, &mono, cx));
             }
             for (i, g) in gone.iter().enumerate() {
                 let r = g.clone();
@@ -187,7 +188,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
                 (None, true) => t("这是这条线上下一个可开工的站。", "This is the next station on the line that can start.").to_string(),
                 (None, false) => String::new(),
             };
-            let start = button("board-detail-start", t("新建 Agent 开始做", "Start in New Agent"), true, !missing, &k);
+            let start = button("board-detail-start", t("新建 Agent 开始做", "Start in New Agent"), true, !missing, &k).relative().children(rects::recorder(RectId::BoardDetailStart));
             let start = if missing { start } else { start.on_click(cx.listener(move |ws, _, window, cx| ws.board_start_agent(pane, id, window, cx))) };
             let mut s = div().id("board-detail-todo").flex().flex_col().gap_2().child(div().text_color(k.dim).child(hint));
             if missing {
@@ -199,7 +200,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
                     .flex_wrap()
                     .gap_2()
                     .child(start)
-                    .child(button("board-detail-mark-doing", t("标为进行中", "Mark Doing"), false, true, &k).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Doing, cx)))),
+                    .child(button("board-detail-mark-doing", t("标为进行中", "Mark Doing"), false, true, &k).relative().children(rects::recorder(RectId::BoardDetailMarkDoing)).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Doing, cx)))),
             )
             .into_any_element()
         }
@@ -228,7 +229,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
                 s = s.child(list);
             }
             let who = review_session(d);
-            let review = button("board-detail-review", t("打开会话回看", "Open Session Review"), false, who.is_some(), &k);
+            let review = button("board-detail-review", t("打开会话回看", "Open Session Review"), false, who.is_some(), &k).relative().children(rects::recorder(RectId::BoardDetailReview));
             let review = match who {
                 Some(r) => review.on_click(cx.listener(move |ws, _, window, cx| ws.board_review(pane, &r, window, cx))),
                 None => review,
@@ -239,7 +240,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
                     .flex_wrap()
                     .gap_2()
                     .child(review)
-                    .child(button("board-detail-reopen", t("重新打开", "Reopen"), false, true, &k).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Todo, cx)))),
+                    .child(button("board-detail-reopen", t("重新打开", "Reopen"), false, true, &k).relative().children(rects::recorder(RectId::BoardDetailReopen)).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Todo, cx)))),
             )
             .into_any_element()
         }
@@ -249,12 +250,14 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
     // Notes, edited in place.
     let editing = Editing::Notes(id);
     let notes_body: AnyElement = match b.field.as_ref().filter(|f| f.0 == editing) {
-        Some(f) => div().child(f.1.clone()).into_any_element(),
+        Some(f) => div().relative().children(rects::recorder(RectId::BoardDetailNotes)).child(f.1.clone()).into_any_element(),
         None => {
             let current = d.notes.clone();
             let (text, color) = if d.notes.trim().is_empty() { (t("点击添加…", "Click to add…").to_string(), k.faint) } else { (d.notes.clone(), k.text) };
             div()
                 .id("board-detail-notes-text")
+                .relative()
+                .children(rects::recorder(RectId::BoardDetailNotes))
                 .px_2()
                 .py_1()
                 .rounded(px(4.))
@@ -301,6 +304,8 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
 
     div()
         .id(("board-detail", pane as usize))
+        .relative()
+        .children(rects::recorder(RectId::BoardDetail))
         .w(px(WIDTH))
         .flex_none()
         .h_full()
@@ -320,7 +325,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
         .into_any_element()
 }
 
-fn session_card(l: &LiveSession, k: &K, mono: &gpui::Font, cx: &mut Context<Workspace>) -> AnyElement {
+fn session_card(n: usize, l: &LiveSession, k: &K, mono: &gpui::Font, cx: &mut Context<Workspace>) -> AnyElement {
     let target = l.pane;
     let dot = match l.mark {
         Some(m) => hsla(m.color(&crate::theme::current(cx).ui)),
@@ -357,9 +362,11 @@ fn session_card(l: &LiveSession, k: &K, mono: &gpui::Font, cx: &mut Context<Work
             .flex()
             .gap_2()
             .pt_1()
-            .child(button(SharedString::from(format!("board-detail-jump-{target}")), t("跳到 pane", "Go to Pane"), true, true, k).on_click(cx.listener(move |ws, _, _, cx| ws.board_jump(target, cx))))
+            .child(button(SharedString::from(format!("board-detail-jump-{target}")), t("跳到 pane", "Go to Pane"), true, true, k).relative().children(rects::recorder(RectId::BoardDetailJump(n))).on_click(cx.listener(move |ws, _, _, cx| ws.board_jump(target, cx))))
             .child(
                 button(SharedString::from(format!("board-detail-inspect-{target}")), t("过程检查器", "Process Inspector"), false, true, k)
+                    .relative()
+                    .children(rects::recorder(RectId::BoardDetailInspect(n)))
                     .on_click(cx.listener(move |ws, _, _, cx| ws.board_inspect(target, cx))),
             ),
     )

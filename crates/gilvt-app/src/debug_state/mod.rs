@@ -79,6 +79,27 @@ pub struct DebugState {
     pub sleep_guard: SleepGuardState,
     /// ssh hosts seen this run.
     pub hosts: Vec<HostState>,
+    /// The project board's store.
+    pub board_store: BoardStoreDebug,
+}
+
+/// Top-level `board_store`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardStoreDebug {
+    /// The database file.
+    pub path: String,
+    /// "read_write" | "read_only_newer".
+    pub access: &'static str,
+    /// The notice the board shows (corrupt file moved, newer version); null when none.
+    pub notice: Option<String>,
+    /// Every card (tasks and stations, dropped included) of the latest snapshot.
+    pub cards: usize,
+}
+
+impl Default for BoardStoreDebug {
+    fn default() -> Self {
+        BoardStoreDebug { path: String::new(), access: "read_write", notice: None, cards: 0 }
+    }
 }
 
 /// Top-level `sleep_guard`.
@@ -244,8 +265,120 @@ pub struct WindowState {
     pub editors: Vec<EditorState>,
     /// The 「◎ 监控官」 card wall, when this window has a monitor pane drawn in the latest frame.
     pub monitor: Option<MonitorState>,
+    /// The 「◈ 看板」 tab, when this window has a board pane; null otherwise.
+    pub board: Option<BoardDebug>,
     /// The 监控官's bottom command bar (S2 §6.4); null while the 监控官 is off.
     pub command_bar: Option<CommandBarState>,
+}
+
+/// The board tab (`windows[].board`), in drawing order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDebug {
+    /// The board pane's id.
+    pub pane: u64,
+    /// The project chip that is on: its directory; null = 全部项目.
+    pub filter: Option<String>,
+    /// The selected station's card id.
+    pub selected: Option<i64>,
+    /// 「显示已放弃」 is on.
+    pub show_dropped: bool,
+    pub projects: Vec<BoardProjectDebug>,
+    /// The station detail panel; null while no station is selected (or it is gone).
+    pub detail: Option<BoardDetailDebug>,
+    /// The 「＋」 at the end of each line drawn, in drawing order.
+    pub add_station_rects: Vec<BoardAddStationDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardProjectDebug {
+    pub path: String,
+    pub name: String,
+    pub missing: bool,
+    /// [done, total] of its non-dropped stations; [0, 0] without any.
+    pub progress: [usize; 2],
+    pub lines: Vec<BoardLineDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardLineDebug {
+    /// The task's card id; null for the 未分组 line.
+    pub task: Option<i64>,
+    pub title: String,
+    pub rect: Option<Rect4>,
+    pub stations: Vec<BoardStationDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardStationDebug {
+    pub id: i64,
+    pub title: String,
+    /// todo | doing | done | dropped
+    pub status: &'static str,
+    /// Sessions of it still in a pane.
+    pub agents: Vec<BoardStationAgent>,
+    pub rect: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardStationAgent {
+    /// claude | codex
+    pub agent: String,
+    /// The sidebar row's status (thinking | running_tool | awaiting_approval | awaiting_answer | idle | errored …).
+    pub state: &'static str,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardAddStationDebug {
+    /// The line's task card id; null = 未分组.
+    pub task: Option<i64>,
+    pub project: String,
+    pub rect: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDetailDebug {
+    pub id: i64,
+    /// doing | todo | done | dropped
+    pub kind: &'static str,
+    pub rect: Option<Rect4>,
+    /// The sessions on it (doing only), as the panel's cards.
+    pub live: Vec<BoardLiveDebug>,
+    pub buttons: BoardDetailButtons,
+    /// The 「要做什么 / 定了什么」 text (a click edits it).
+    pub notes_rect: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardLiveDebug {
+    /// claude | codex
+    pub agent: String,
+    pub session_id: String,
+    pub pane: u64,
+    pub waiting: bool,
+    /// 「跳到 pane」
+    pub rect_jump: Option<Rect4>,
+    /// 「过程检查器」
+    pub rect_inspector: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDetailButtons {
+    /// 「新建 Agent 开始做」 (todo).
+    pub start_new_agent: Option<Rect4>,
+    /// 「标为进行中」 (todo).
+    pub mark_doing: Option<Rect4>,
+    /// 「重新打开」 (done).
+    pub reopen: Option<Rect4>,
+    /// 「打开会话回看」 (done).
+    pub open_review: Option<Rect4>,
+}
+
+/// `windows[].inspector.board_row`: 「看板 #5 …」 under the status card.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRowDebug {
+    pub card: i64,
+    pub text: String,
+    pub rect: Option<Rect4>,
 }
 
 /// The monitor tab's card wall (`windows[].monitor`), in drawing order (the `n` of its `RectId`s).
@@ -702,6 +835,10 @@ pub struct Section {
     pub count: usize,
     /// The header (a click folds / unfolds it; 需要你's does nothing).
     pub rect: Option<Rect4>,
+    /// A project group on the board: [done, total] of the 「看板 4/9」 on its header; null otherwise.
+    pub board_progress: Option<[usize; 2]>,
+    /// That 「看板 4/9」 (a click opens the board on the project).
+    pub board_progress_rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1298,6 +1435,8 @@ pub struct Inspector {
     pub loading: bool,
     /// The subagent summary over the 「过程」 list; null when it is not drawn (another tab, no subagents).
     pub subagent_summary: Option<SubagentSummary>,
+    /// 「看板 #5 …」 under the status card (a click opens the board on the station); null without one.
+    pub board_row: Option<BoardRowDebug>,
 }
 
 /// `inspector.subagent_summary`.
@@ -1789,7 +1928,7 @@ pub struct SettingsTest {
 
 /// The top-level fields, from plain data; `windows` is filled in by the caller.
 pub fn top_level(pid: u32, front: bool, badge: Option<&str>, bounces: u64) -> DebugState {
-    DebugState { version: VERSION, pid, front, dock_badge: badge.map(str::to_string), dock_bounces: bounces, pending: Vec::new(), theme: None, windows: Vec::new(), settings: None, chat_process: ChatProcessState::default(), update: UpdateState::default(), sleep_guard: SleepGuardState::default(), hosts: Vec::new() }
+    DebugState { version: VERSION, pid, front, dock_badge: badge.map(str::to_string), dock_bounces: bounces, pending: Vec::new(), theme: None, windows: Vec::new(), settings: None, chat_process: ChatProcessState::default(), update: UpdateState::default(), sleep_guard: SleepGuardState::default(), hosts: Vec::new(), board_store: BoardStoreDebug::default() }
 }
 
 /// Takes the snapshot. `tail_lines` is how much of each pane's screen to include.
@@ -1812,6 +1951,7 @@ pub fn collect(tail_lines: u16, cx: &mut App) -> DebugState {
     state.settings = collect::settings(cx);
     state.chat_process = crate::monitor::chat::process_state(cx);
     state.sleep_guard = crate::sleep_guard::debug(cx);
+    state.board_store = crate::board::debug_store(cx);
     state.update = crate::updater::debug(cx);
     state.hosts = cx.try_global::<crate::remote::RemoteHosts>().map(|r| host_states(r, &|h| cx.try_global::<crate::agents::Agents>().map_or(0, |a| a.remote_follow_count(h)), &|h| crate::remote::watch::count(h, cx))).unwrap_or_default();
     state

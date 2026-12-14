@@ -8,7 +8,7 @@ use std::time::Instant;
 use gilvt_agent::SessionKey;
 use gpui::{AnyWindowHandle, App, Modifiers};
 
-use super::{marks, workspaces, PaneView, Tab, Workspace};
+use super::{board, marks, workspaces, PaneView, Tab, Workspace};
 use crate::agents::{describe_via, AgentHints, Agents};
 use crate::debug_state::rects::{self, Rect4, RectId};
 use crate::debug_state::{self as ds, map, timeline, Overlay};
@@ -96,6 +96,7 @@ impl Workspace {
             editors: self.debug_editors(&rect, cx),
             close_confirm: self.close_confirm.as_ref().map(|c| map::close_confirm(c.action.name(), &c.items, &c.dirty)),
             monitor: self.debug_monitor(&rect, cx),
+            board: self.debug_board(me.window_id(), &rect, cx),
             command_bar,
         }
     }
@@ -175,6 +176,99 @@ impl Workspace {
                 crate::monitor::chat_view::debug_chat(&crate::monitor::chat::view(cx), mode, input.draft(), &input.matches(), rect)
             }),
         })
+    }
+
+    /// The board tab as drawn in the latest frame (None unless this window has a board pane), walked in
+    /// `board::view::render`'s order so the `RectId`s match.
+    fn debug_board(&self, here: gpui::WindowId, rect: &dyn Fn(RectId) -> Option<Rect4>, cx: &App) -> Option<ds::BoardDebug> {
+        use crate::board::detail_model::DetailBody;
+        let pane = self.board_pane()?;
+        let Some(PaneView::Board(b)) = self.panes.get(&pane) else { return None };
+        let state = cx.try_global::<crate::board::BoardState>()?;
+        let snapshot = &state.snapshot;
+        let model = crate::board::view::model(b, cx);
+        let path_of = |id: gilvt_board::ProjectId| snapshot.projects.iter().find(|p| p.id == id).map(|p| p.path.display().to_string()).unwrap_or_default();
+        let agents = cx.try_global::<Agents>();
+        // The sessions linked to a station that are still in a pane, as `board_live_dot` finds them.
+        let station_agents = |card: gilvt_board::CardId| -> Vec<ds::BoardStationAgent> {
+            let Some(agents) = agents else { return Vec::new() };
+            let cards = snapshot.projects.iter().flat_map(|p| p.tasks.iter().flat_map(|t| t.changes.iter()).chain(p.loose.iter()));
+            let Some(c) = cards.into_iter().find(|c| c.id == card) else { return Vec::new() };
+            let mut seen: Vec<&gilvt_board::SessionRef> = Vec::new();
+            let mut out = Vec::new();
+            for l in &c.sessions {
+                if seen.contains(&&l.session) {
+                    continue;
+                }
+                seen.push(&l.session);
+                if let Some(s) = board::live_session(agents, &l.session) {
+                    out.push(ds::BoardStationAgent { agent: l.session.agent.clone(), state: map::status_name(&s.status) });
+                }
+            }
+            out
+        };
+        let mut add_station_rects = Vec::new();
+        let projects = model
+            .projects
+            .iter()
+            .map(|p| {
+                let progress = snapshot.projects.iter().find(|v| v.id == p.id).and_then(crate::board::progress::project_progress).unwrap_or((0, 0));
+                let lines = p
+                    .lines
+                    .iter()
+                    .map(|l| {
+                        let slot = l.task.unwrap_or(0);
+                        add_station_rects.push(ds::BoardAddStationDebug { task: l.task, project: path_of(p.id), rect: rect(RectId::BoardAddStation(p.id, slot)) });
+                        ds::BoardLineDebug {
+                            task: l.task,
+                            title: l.title.clone(),
+                            rect: rect(RectId::BoardLine(p.id, slot)),
+                            stations: l
+                                .stations
+                                .iter()
+                                .map(|s| ds::BoardStationDebug { id: s.id, title: s.title.clone(), status: s.status.as_str(), agents: station_agents(s.id), rect: rect(RectId::BoardStation(s.id)) })
+                                .collect(),
+                        }
+                    })
+                    .collect();
+                ds::BoardProjectDebug { path: path_of(p.id), name: p.name.clone(), missing: p.missing, progress: [progress.0, progress.1], lines }
+            })
+            .collect();
+        let detail = self.board_detail(b, here, cx).map(|(d, _)| {
+            let (kind, live) = match &d.body {
+                DetailBody::Doing { live, .. } => (
+                    "doing",
+                    live.iter()
+                        .enumerate()
+                        .map(|(i, l)| ds::BoardLiveDebug {
+                            agent: l.session.agent.clone(),
+                            session_id: l.session.session_id.clone(),
+                            pane: l.pane,
+                            waiting: l.waiting,
+                            rect_jump: rect(RectId::BoardDetailJump(i)),
+                            rect_inspector: rect(RectId::BoardDetailInspect(i)),
+                        })
+                        .collect(),
+                ),
+                DetailBody::Todo { .. } => ("todo", Vec::new()),
+                DetailBody::Done { .. } => ("done", Vec::new()),
+                DetailBody::Dropped => ("dropped", Vec::new()),
+            };
+            ds::BoardDetailDebug {
+                id: d.id,
+                kind,
+                rect: rect(RectId::BoardDetail),
+                live,
+                buttons: ds::BoardDetailButtons {
+                    start_new_agent: rect(RectId::BoardDetailStart),
+                    mark_doing: rect(RectId::BoardDetailMarkDoing),
+                    reopen: rect(RectId::BoardDetailReopen),
+                    open_review: rect(RectId::BoardDetailReview),
+                },
+                notes_rect: rect(RectId::BoardDetailNotes),
+            }
+        });
+        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects })
     }
 
     /// The editor panes of every tab, in tab then layout order.
@@ -402,6 +496,7 @@ impl Workspace {
             source: None,
             loading: false,
             subagent_summary: None,
+            board_row: None,
         };
         if self.inspector.hidden {
             return hidden;
@@ -431,6 +526,11 @@ impl Workspace {
             source: session.map(|s| if s.key.2.is_remote() { "remote" } else { "local" }),
             loading: session.is_some_and(|s| agents.transcript_loading(&s.key)),
             subagent_summary: self.inspector.subagents.drawn.as_ref().map(|m| map::subagent_summary(m, rect)),
+            board_row: session
+                .filter(|s| s.key.2 == gilvt_agent::host::Host::Local)
+                .zip(cx.try_global::<crate::board::BoardState>())
+                .and_then(|(s, b)| crate::inspector::model::board_row(&b.snapshot, &gilvt_board::SessionRef { agent: s.key.0.name().to_string(), session_id: s.key.1.clone() }))
+                .map(|r| ds::BoardRowDebug { card: r.card, text: r.text, rect: rect(RectId::InspectorBoardRow) }),
             ..hidden
         }
     }

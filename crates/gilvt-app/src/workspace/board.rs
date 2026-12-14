@@ -323,7 +323,7 @@ pub fn board_live_dot(r: &SessionRef, cx: &App) -> Option<AgentDot> {
 }
 
 /// The registry's session for a board link while it runs in a pane.
-fn live_session<'a>(agents: &'a Agents, r: &SessionRef) -> Option<&'a gilvt_agent::Session> {
+pub(super) fn live_session<'a>(agents: &'a Agents, r: &SessionRef) -> Option<&'a gilvt_agent::Session> {
     agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())
 }
 
@@ -365,10 +365,9 @@ impl Workspace {
     }
 
     /// The detail panel of the board pane's selected station (None: nothing selected, or it is gone).
-    pub(crate) fn board_detail(&self, b: &BoardPane, window: &Window, cx: &App) -> Option<(Detail, bool)> {
+    pub(crate) fn board_detail(&self, b: &BoardPane, here: gpui::WindowId, cx: &App) -> Option<(Detail, bool)> {
         let d = b.selected_detail(cx)?;
         let agents = cx.try_global::<Agents>();
-        let here = window.window_handle().window_id();
         let clock = crate::inspector::model::Clock::now();
         let live = |r: &SessionRef| -> Option<LiveSession> {
             let agents = agents?;

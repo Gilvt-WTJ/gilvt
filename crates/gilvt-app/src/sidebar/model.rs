@@ -160,6 +160,8 @@ pub struct Section {
 pub struct BoardProgress {
     pub project: gilvt_board::ProjectId,
     pub text: String,
+    /// (done, total).
+    pub progress: (usize, usize),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -411,7 +413,7 @@ pub fn with_board_progress(mut model: Model, snapshot: &gilvt_board::Snapshot, p
         s.board = s.rows.iter().filter(|r| !r.cwd.is_empty()).find_map(|r| {
             let p = crate::board::progress::project_at(snapshot, &project_dir(&r.cwd)?)?;
             let (done, total) = crate::board::progress::project_progress(p)?;
-            Some(BoardProgress { project: p.id, text: crate::board::progress::progress_text(done, total) })
+            Some(BoardProgress { project: p.id, text: crate::board::progress::progress_text(done, total), progress: (done, total) })
         });
     }
     model

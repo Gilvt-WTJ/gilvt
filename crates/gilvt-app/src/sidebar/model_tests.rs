@@ -552,7 +552,7 @@ fn project_group_shows_board_progress() {
     let m = with_board_progress(m, &board_snapshot(), &resolve);
     let gilvt = m.sections.iter().find(|s| s.id == "project:gilvt").unwrap();
     // Dropped changes are not counted; the loose done one is: 2 done of 3.
-    assert_eq!(gilvt.board, Some(BoardProgress { project: 7, text: "看板 2/3".into() }));
+    assert_eq!(gilvt.board, Some(BoardProgress { project: 7, text: "看板 2/3".into(), progress: (2, 3) }));
 }
 
 #[test]

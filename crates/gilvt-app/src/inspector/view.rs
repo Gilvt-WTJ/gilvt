@@ -276,6 +276,8 @@ fn render_board_row(b: &model::BoardRow, k: &Colors, ws: WeakEntity<Workspace>) 
     let (project, card) = (b.project, b.card);
     div()
         .id("inspector-board-row")
+        .relative()
+        .children(rects::recorder(RectId::InspectorBoardRow))
         .mt(px(6.))
         .px(px(8.))
         .py(px(4.))

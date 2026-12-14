@@ -126,6 +126,21 @@ pub fn apply(op: Op, pane: Option<u64>, cx: &mut App) -> Result<Applied, BoardEr
     Ok(applied)
 }
 
+/// `board_store` of the debug state.
+pub fn debug_store(cx: &App) -> crate::debug_state::BoardStoreDebug {
+    let Some(s) = cx.try_global::<BoardState>() else { return crate::debug_state::BoardStoreDebug::default() };
+    let cards = s.snapshot.projects.iter().map(|p| p.tasks.iter().map(|t| 1 + t.changes.len()).sum::<usize>() + p.loose.len()).sum();
+    crate::debug_state::BoardStoreDebug {
+        path: gilvt_board::default_path().display().to_string(),
+        access: match s.access {
+            Access::ReadWrite => "read_write",
+            Access::ReadOnlyNewer => "read_only_newer",
+        },
+        notice: s.notice.clone(),
+        cards,
+    }
+}
+
 /// One card's detail, read from the open board (None when it is gone or the board is not open).
 pub fn card_detail(id: CardId, cx: &App) -> Option<gilvt_board::CardDetail> {
     cx.try_global::<BoardState>()?.board.as_ref()?.card_detail(id).ok()

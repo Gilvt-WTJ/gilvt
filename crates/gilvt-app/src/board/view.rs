@@ -14,6 +14,7 @@ use gpui::{
 
 use super::line_model::{self, Line, LineModel, ProjectSection, Station};
 use super::{BoardMenu, BoardPane, BoardState, DragState, Editing, LineKey};
+use crate::debug_state::rects::{self, RectId};
 use crate::pane_tree::PaneId;
 use crate::theme::hsla;
 use crate::workspace::Workspace;
@@ -146,7 +147,7 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
             ws.board_drag_moved(pane, &d, cx);
         }))
         .child(main);
-    if let Some((detail, missing)) = ws.board_detail(b, window, cx) {
+    if let Some((detail, missing)) = ws.board_detail(b, window.window_handle().window_id(), cx) {
         root = root.child(super::detail_view::render(pane, b, &detail, missing, cx));
     }
     if let Some(menu) = &b.ui.menu {
@@ -312,6 +313,8 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
         Some(f) => div().flex_none().pt(px(4.)).pl_2().child(f).into_any_element(),
         None => div()
             .id(SharedString::from(format!("board-add-station-{}-{}", s.id, line_slot(task))))
+            .relative()
+            .children(rects::recorder(RectId::BoardAddStation(s.id, line_slot(task))))
             .flex_none()
             .ml_2()
             .mt(px(2.))
@@ -329,7 +332,18 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
             .on_click(cx.listener(move |ws, _, window, cx| ws.board_begin_edit(pane, add.clone(), String::new(), window, cx)))
             .into_any_element(),
     });
-    div().flex().items_center().gap_3().py_2().border_b_1().border_color(with_alpha_h(k.rule, 0.6)).child(name).child(track).into_any_element()
+    div()
+        .relative()
+        .children(rects::recorder(RectId::BoardLine(s.id, line_slot(task))))
+        .flex()
+        .items_center()
+        .gap_3()
+        .py_2()
+        .border_b_1()
+        .border_color(with_alpha_h(k.rule, 0.6))
+        .child(name)
+        .child(track)
+        .into_any_element()
 }
 
 /// A line's id part: its task, or 0 for 未分组.
@@ -392,6 +406,7 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
     div()
         .id(("board-station", id as usize))
         .relative()
+        .children(rects::recorder(RectId::BoardStation(id)))
         .flex_none()
         .w(px(STATION_W))
         .flex()

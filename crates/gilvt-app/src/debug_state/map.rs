@@ -308,6 +308,8 @@ pub fn sidebar<'a>(
             collapsed: s.collapsed,
             count: s.rows.len(),
             rect: rect(RectId::SidebarSection(si)),
+            board_progress: s.board.as_ref().map(|b| [b.progress.0, b.progress.1]),
+            board_progress_rect: s.board.as_ref().and_then(|_| rect(RectId::SidebarBoardProgress(si))),
         })
         .collect::<Vec<_>>();
     // Rows of collapsed sections are listed too (not drawn, no rect); SidebarRow(n) counts drawn rows.

@@ -6,14 +6,14 @@ use serde_json::json;
 fn top_level_fields() {
     let state = top_level(42, true, Some("2"), 3);
     let Response::DebugState { state } = to_response(&state) else { panic!("not a state") };
-    assert_eq!(state, json!({"version": 1, "pid": 42, "front": true, "dock_badge": "2", "dock_bounces": 3, "theme": null, "pending": [], "windows": [], "chat_process": {"running": false, "status": "idle", "provider": null, "pid": null, "turns": 0, "starts": 0}, "update": {"available": false, "mode": "", "ready": null}, "sleep_guard": {"enabled": false, "active": false, "sessions": 0}, "hosts": [], "untranslated": []}));
+    assert_eq!(state, json!({"version": 1, "pid": 42, "front": true, "dock_badge": "2", "dock_bounces": 3, "theme": null, "pending": [], "windows": [], "chat_process": {"running": false, "status": "idle", "provider": null, "pid": null, "turns": 0, "starts": 0}, "update": {"available": false, "mode": "", "ready": null}, "sleep_guard": {"enabled": false, "active": false, "sessions": 0}, "hosts": [], "board_store": {"path": "", "access": "read_write", "notice": null, "cards": 0}, "untranslated": []}));
 }
 
 #[test]
 fn no_badge_is_null() {
     let Response::DebugState { state } = to_response(&top_level(7, false, None, 0)) else { panic!("not a state") };
     assert!(state["dock_badge"].is_null());
-    assert_eq!(state.as_object().unwrap().len(), 13);
+    assert_eq!(state.as_object().unwrap().len(), 14);
     assert_eq!(state["front"], json!(false));
 }
 
@@ -25,7 +25,7 @@ fn window() -> WindowState {
         sidebar: Sidebar {
             visible: true,
             group_by: "project",
-            sections: vec![Section { name: "needs_you".into(), title: "需要你 · 1".into(), collapsed: false, count: 1, rect: Some([0.0, 70.0, 240.0, 20.0]) }],
+            sections: vec![Section { name: "needs_you".into(), title: "需要你 · 1".into(), collapsed: false, count: 1, rect: Some([0.0, 70.0, 240.0, 20.0]), board_progress: Some([4, 9]), board_progress_rect: Some([180.0, 72.0, 50.0, 14.0]) }],
             rows: vec![Row {
                 kind: "agent",
                 cwd: "/r/gilvt-lab".into(),
@@ -165,6 +165,7 @@ fn window() -> WindowState {
             config: None,
             source: Some("local"),
             loading: false,
+            board_row: Some(BoardRowDebug { card: 5, text: "看板 #5 写测试".into(), rect: Some([1000.0, 200.0, 330.0, 22.0]) }),
             subagent_summary: Some(SubagentSummary {
                 rect: Some([1000.0, 100.0, 330.0, 60.0]),
                 rows: vec![SubagentSummaryRow { id: "toolu_1".into(), state: "running", rect: Some([1004.0, 120.0, 320.0, 16.0]) }],
@@ -249,6 +250,7 @@ fn window() -> WindowState {
             status_line_ending_rect: None,
         }],
         monitor: None,
+        board: None,
         command_bar: None,
     }
 }
@@ -295,7 +297,7 @@ fn window_json_shape() {
         "id": 151702, "key": true, "title": "bash — user",
         "sidebar": {
             "visible": true, "group_by": "project",
-            "sections": [{"name": "needs_you", "title": "需要你 · 1", "collapsed": false, "count": 1, "rect": [0.0, 70.0, 240.0, 20.0]}],
+            "sections": [{"name": "needs_you", "title": "需要你 · 1", "collapsed": false, "count": 1, "rect": [0.0, 70.0, 240.0, 20.0], "board_progress": [4, 9], "board_progress_rect": [180.0, 72.0, 50.0, 14.0]}],
             "rows": [{
                 "kind": "agent", "cwd": "/r/gilvt-lab",
                 "session": "claude:fcfe2a39", "agent": "claude", "name": "新会话", "status": "awaiting_answer",
@@ -353,6 +355,7 @@ fn window_json_shape() {
             "config": null,
             "source": "local", "loading": false,
             "subagent_summary": summary,
+            "board_row": {"card": 5, "text": "看板 #5 写测试", "rect": [1000.0, 200.0, 330.0, 22.0]},
             "rows": tl_rows
         },
         "error_banner": null,
@@ -367,6 +370,7 @@ fn window_json_shape() {
         "close_confirm": {"action": "tab", "items": [{"session": "claude:fcfe2a39", "pane": 3, "name": "Cats or dogs", "status": "在问你"}], "dirty": ["SKILL.md"]},
         "editors": editors,
         "monitor": null,
+        "board": null,
         "command_bar": null
     });
     assert_eq!(state["windows"][0], expected);
@@ -999,4 +1003,80 @@ fn remote_file_fields_serialize() {
 fn hosts_os_field() {
     let h = HostState { id: "gilvttest@127.0.0.1:22".into(), display: "mac-test".into(), hostname: None, os: Some("Darwin".into()), install: "ask", installed: None, bridge: "none", links: vec![], cursor: 0, epoch: None, gap: false, follows: 0, watches: 0 };
     assert_eq!(serde_json::to_value(&h).unwrap()["os"], "Darwin");
+}
+
+fn board_debug() -> BoardDebug {
+    let r = |x: f32| Some([x, 10.0, 20.0, 10.0]);
+    BoardDebug {
+        pane: 9,
+        filter: Some("/p/gilvt".into()),
+        selected: Some(5),
+        show_dropped: false,
+        projects: vec![BoardProjectDebug {
+            path: "/p/gilvt".into(),
+            name: "gilvt".into(),
+            missing: false,
+            progress: [1, 2],
+            lines: vec![BoardLineDebug {
+                task: Some(3),
+                title: "board".into(),
+                rect: r(1.0),
+                stations: vec![BoardStationDebug {
+                    id: 5,
+                    title: "写测试".into(),
+                    status: "doing",
+                    agents: vec![BoardStationAgent { agent: "claude".into(), state: "running_tool" }],
+                    rect: r(2.0),
+                }],
+            }],
+        }],
+        detail: Some(BoardDetailDebug {
+            id: 5,
+            kind: "doing",
+            rect: r(3.0),
+            live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None }],
+            buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0) },
+            notes_rect: r(6.0),
+        }),
+        add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
+    }
+}
+
+#[test]
+fn board_fields_serialize_with_rects() {
+    let mut w = window();
+    w.board = Some(board_debug());
+    let v = serde_json::to_value(&w).unwrap();
+    let b = &v["board"];
+    assert_eq!(b["filter"], "/p/gilvt");
+    assert_eq!(b["selected"], 5);
+    assert_eq!(b["projects"][0]["progress"], json!([1, 2]));
+    assert_eq!(b["projects"][0]["lines"][0]["task"], 3);
+    assert_eq!(b["projects"][0]["lines"][0]["rect"], json!([1.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["projects"][0]["lines"][0]["stations"][0], json!({
+        "id": 5, "title": "写测试", "status": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0]
+    }));
+    assert_eq!(b["detail"]["kind"], "doing");
+    assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null}));
+    assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
+    let store = serde_json::to_value(BoardStoreDebug { path: "/s/board.db".into(), access: "read_only_newer", notice: Some("n".into()), cards: 4 }).unwrap();
+    assert_eq!(store, json!({"path": "/s/board.db", "access": "read_only_newer", "notice": "n", "cards": 4}));
+}
+
+#[test]
+fn board_absent_is_null() {
+    let mut w = window();
+    w.board = None;
+    let v = serde_json::to_value(&w).unwrap();
+    assert_eq!(v["board"], json!(null));
+    // Not drawn: the rects are null, not stale.
+    let mut b = board_debug();
+    b.detail = None;
+    b.projects[0].lines[0].rect = None;
+    let v = serde_json::to_value(&b).unwrap();
+    assert_eq!(v["detail"], json!(null));
+    assert_eq!(v["projects"][0]["lines"][0]["rect"], json!(null));
+    assert_eq!(serde_json::to_value(&top_level(1, false, None, 0)).unwrap()["board_store"]["cards"], 0);
 }

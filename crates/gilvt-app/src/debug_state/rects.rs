@@ -165,6 +165,32 @@ pub enum RectId {
     MonitorSummary(usize),
     /// Its 「✦ 重新总结」 button.
     MonitorResummarize(usize),
+    /// The row of a board line (project, task card id; 0 = 未分组).
+    BoardLine(i64, i64),
+    /// A station of the board map (card id).
+    BoardStation(i64),
+    /// The 「＋」 at the end of a board line (project, task card id; 0 = 未分组).
+    BoardAddStation(i64, i64),
+    /// The board's station detail panel.
+    BoardDetail,
+    /// Its 「新建 Agent 开始做」.
+    BoardDetailStart,
+    /// Its 「标为进行中」.
+    BoardDetailMarkDoing,
+    /// Its 「重新打开」.
+    BoardDetailReopen,
+    /// Its 「打开会话回看」 (done stations).
+    BoardDetailReview,
+    /// Its notes text (or the field while it is edited).
+    BoardDetailNotes,
+    /// 「跳到 pane」 of the n-th session card.
+    BoardDetailJump(usize),
+    /// 「过程检查器」 of the n-th session card.
+    BoardDetailInspect(usize),
+    /// The 「看板 4/9」 on the header of sidebar section n.
+    SidebarBoardProgress(usize),
+    /// The 「看板 #5 …」 row under the inspector's status card.
+    InspectorBoardRow,
     /// The control of field n of the settings page (`settings_window::form::FieldId::index`).
     SettingsField(usize),
     /// Option j of field n: a segment, an exclude tag's ×, or an item of an open dropdown.

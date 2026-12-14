@@ -22,6 +22,7 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 | `update` | 对象 | 自动更新（Sparkle），**总是存在**：`{ available, mode, ready }`。`available`：这个构建带 Sparkle 并已启动（只有 `GILVT_SPARKLE=1` 打包的正式版为真；开发构建和 GUI 沙盒里为 `false`）；`mode`：生效的 `[update] mode`（`download` / `check` / `off`，没配置时 `download`）；`ready`：已下载、等退出时安装的版本号（如 `"0.2.0"`，此时侧栏底部有「已下载，退出时安装」提示），没有时为 `null` |
 | `sleep_guard` | 对象 | Agent 工作时阻止空闲休眠，**总是存在**：`{ enabled, active, sessions }`。`enabled`：`[agent] prevent_sleep`（默认 `true`）；`active`：gilvt 此刻持有 `PreventUserIdleSystemSleep` 断言；`sessions`：让它保持清醒的会话数（存活、思考中或执行工具、60 分钟内有状态变化，本机和 ssh 远端都算）。在 agents 每秒一次的轮询和每次会话变化后更新 |
 | `hosts` | 数组 | 本次运行用过的 ssh 主机：`{ id, display, hostname, os, install, installed, bridge, links, cursor, epoch, gap, follows, watches }`。`os`：探测到的远端 `uname -s`（`Linux` / `Darwin`），0.3.0 及更早记下、之后没再探测过的主机为 `null`；`install`：`ask` / `allowed` / `never`（这台主机记住的选择）；`installed`：已知装在那里的 build id；`bridge`：`none` / `connecting` / `up` / `down` / `mismatch`；`links`：这台主机上正在进行的 ssh 登录；`cursor`：从这台主机的 daemon 收到的最大事件 `seq`（重连时作为 `Hello.cursor` 发回）；`epoch`：那个 daemon 的启动时间（毫秒），还没有收到 Welcome 时为 `null`；`gap`：本次运行里是否有一次重连报告丢失了 hook（`Welcome.gap`）；`follows`：正在跟踪的远端 transcript 数（检查器）；`watches`：daemon 已确认的被监视远端文件数（固定预览、Quick Look、编辑器；同一个文件只算一次；`Watch` 得到 `Ok` 才计入，bridge 断开后归零。用例等 `watches` 达到预期，就表示之后的改动一定会被推送） |
+| `board_store` | 对象 | 项目看板的存储，**总是存在**：`{ path, access, notice, cards }`。`path`：数据库文件；`access`：`read_write` / `read_only_newer`（文件由更新版本的 gilvt 写入，只读）；`notice`：看板上方提示条的文字（文件损坏已移走、版本较新），没有时 `null`；`cards`：最新快照里所有卡片数（任务与站，含已放弃） |
 | `settings` | 对象（键可能不存在） | `⌘,` 设置窗口的状态，见下 `## settings`；窗口关着时**没有这个键**（不是 `null`），用 `settings exists` 判断是否打开 |
 | `untranslated` | 数组 | 英文界面里仍是中文的界面文字，**总是存在**：界面语言为英文（`settings.language == "en"`）时，列出这次 state 里含汉字或全角标点的字符串，每项 `{ path, text }`（`path` 如 `windows[0].tabs[0].title`）；中文界面时总是 `[]`。用户内容按键名跳过：`screen_tail`、`selection`、`marked_text`、`input_text`、`query`、`text`、`cwd`、`path`、`dir`、`repo`、`repo_root`、`config_path`、`command`、`running_command`、`error_line`、`branch`、`detached`、`quote`、`follow_ups`、`tty`、`session`、`session_key`、`key`、`id`、`cursor`、`snapshot_through`。语言列表里用本语言写的语言名（`简体中文`）和语言页图标 `文A` 不算。其余字段里的中文都算漏翻，所以用例要用英文提示词和 ASCII 路径。用法：`assert untranslated[*] exists count=0` |
 
@@ -50,6 +51,7 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 | `close_confirm` | 对象或 `null` | 关闭确认条（`⌘W` / `⌘⇧W` / 红色关闭按钮 / `⌘Q` 在有 agent 执行中或等你时弹出；关标签 / 关窗口 / `⌘Q` 会丢失编辑 pane 未保存的修改时也弹出）：`{ "action": "pane" \| "tab" \| "window" \| "quit", "items": [{ session, pane, name, status }], "dirty": ["SKILL.md", …] }`。`items` 列出会受影响的会话（`quit` 时合并所有窗口、每个会话一次）；`status` 是条上画出的状态文字（`思考中` / `执行 <工具>` / `等待授权` / `在问你`）。`dirty` 是会丢失未保存修改的文件名（只有文件名，不含目录；`quit` 时合并所有窗口），没有时为 `[]`。没有确认条时为 `null`。`dirty` 为空时条上 `⌘↩` 是「仍然关闭」，`↩` / `Esc` 是取消（默认）；`dirty` 非空时按钮是「取消」（`Esc`）「不保存并关闭」（`⌘↩`）「全部保存并关闭」（默认，`↩` / `⌘S`），任一文件没保存成功（外部已修改 / 写入失败）就中止关闭，确认条消失，该编辑 pane 被切到前台并聚焦，由它自己的横条说明原因；保存后若仍有 agent 在执行或等你，改为只列 agent 的确认条再问一次 |
 | `editors` | 数组 | 这个窗口里所有内置编辑器 pane（`kind` 为 `editor`），按标签顺序、标签内按布局顺序，没有时为 `[]`，见下 `### editors[]` |
 | `monitor` | 对象或 `null` | 「◎ 监控官」卡片墙：这个窗口有监控官 pane、且上一帧画了它时才有（在别的标签时为 `null`），见下 `### monitor` |
+| `board` | 对象或 `null` | 「◈ 看板」标签：这个窗口有看板 pane 时才有，否则 `null`，见下 `### board` |
 | `command_bar` | 对象或 `null` | 窗口底部的监控官命令条（S2 §6.4）：监控官开启时每个窗口都有，关闭时为 `null`，见下 `### command_bar` |
 
 ### `sidebar`
@@ -58,7 +60,7 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 |---|---|---|
 | `visible` | 布尔 | 左栏是否显示（`⌘B`）；隐藏时 `sections`、`rows` 为空 |
 | `group_by` | 字符串 | `project` 或 `status` |
-| `sections` | 数组 | 每个分区 `{ name, title, collapsed, count, rect }`，折叠的也在；`name` 同行的 `section`（按状态分组时多一个 `terminals`：终端行的分区，默认折叠），`title` 是画出的标题（「需要你 · 1」），`count` 是分区里的会话数，`rect` 是分区标题（点击折叠 / 展开；「需要你」的标题点了没有反应） |
+| `sections` | 数组 | 每个分区 `{ name, title, collapsed, count, rect, board_progress, board_progress_rect }`，折叠的也在；`board_progress` 是在看板上的项目分组标题上画出的「看板 4/9」的 `[done, total]`（其他分区为 `null`），`board_progress_rect` 是那段文字（点击 = 打开看板并筛到该项目）；`name` 同行的 `section`（按状态分组时多一个 `terminals`：终端行的分区，默认折叠），`title` 是画出的标题（「需要你 · 1」），`count` 是分区里的会话数，`rect` 是分区标题（点击折叠 / 展开；「需要你」的标题点了没有反应） |
 | `rows` | 数组 | 所有行，按屏幕上的顺序；等你处理的会话出现两次（「需要你」下一次、所在分组下一次）。折叠分区的行也列出，但 `visible` 为 `false`、`rect` 为 `null`（正在重命名的行除外，它总是画出来）。会话全部空闲的分组一开始就是折叠的，所以空闲会话的行通常 `visible: false`；要点它先点分区标题（`sections[].rect`）展开 |
 | `trash_confirm` | 对象或 `null` | 已结束会话「移到废纸篓…」的确认条：`{ "sessions": ["claude:…"], "buttons": [{ "label", "rect" }] }`，按钮依次是「取消」「移到废纸篓」 |
 | `terminals` | 数字 | 左栏列出的终端行数（头部「终端 M」的 M） |
@@ -236,6 +238,44 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 `gilvt debug wait 'windows[0].monitor.cards[?title contains "zsh"].rows[0].text contains "make test"'`、
 `gilvt debug wait 'windows[0].monitor.cards[?kind=="terminal"].summary.state == "ready"'`。
 
+### `board`
+
+「◈ 看板」标签（`⌘⇧B`），在每个窗口（`windows[]`）下：GUI 用例读 `windows[0].board.…`。窗口有看板 pane 时才不是 `null`（在别的标签里也有，但那时所有 `rect` 都是 `null`）。所有数组按绘制顺序排列；`rect` 来自最近一帧，没画出来的元素是 `null`，不会留着旧值。
+
+| 字段 | 类型 | 说明 |
+|---|---|---|
+| `pane` | 数字 | 看板 pane 的 PaneId（`tabs[].panes[].kind` 为 `board`） |
+| `filter` | 字符串或 `null` | 亮着的项目筛选项：项目目录；`null` = 全部项目 |
+| `selected` | 数字或 `null` | 选中的站（卡片 id） |
+| `show_dropped` | 布尔 | 「显示已放弃」开着 |
+| `projects` | 数组 | 线路图里的项目（经筛选后），`{ path, name, missing, progress, lines }`：`progress` 是 `[done, total]`（不含已放弃，没有站时 `[0, 0]`），`missing` = 目录不存在 |
+| `projects[].lines` | 数组 | 项目下的线路：`{ task, title, rect, stations }`。`task` 是任务卡片 id，未分组线为 `null`；`rect` 是整行 |
+| `…stations` | 数组 | 一条线上的站：`{ id, title, status, agents, rect }`。`status`：`todo` / `doing` / `done` / `dropped`；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 点击 = 选中 |
+| `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect }` |
+| `detail.kind` | 字符串 | `doing` / `todo` / `done` / `dropped`（决定下面哪些按钮存在） |
+| `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」 |
+| `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review }`：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应 |
+| `detail.notes_rect` | rect 或 `null` | 「要做什么 / 定了什么」的文字（点击进入编辑；编辑时是输入框） |
+| `add_station_rects` | 数组 | 每条线末尾的「＋」：`[{ task, project, rect }]`（`project` 是项目目录） |
+
+例：
+
+```json
+"board": {
+  "pane": 7, "filter": null, "selected": 12, "show_dropped": false,
+  "projects": [{ "path": "/Users/me/gilvt", "name": "gilvt", "missing": false, "progress": [4, 9],
+    "lines": [{ "task": 3, "title": "board", "rect": [250.0, 180.0, 700.0, 62.0],
+      "stations": [{ "id": 12, "title": "写测试", "status": "doing",
+        "agents": [{ "agent": "claude", "state": "running_tool" }], "rect": [420.0, 184.0, 108.0, 54.0] }] }] }],
+  "detail": { "id": 12, "kind": "doing", "rect": [1000.0, 60.0, 340.0, 700.0],
+    "live": [{ "agent": "claude", "session_id": "abc", "pane": 4, "waiting": false,
+      "rect_jump": [1012.0, 210.0, 72.0, 22.0], "rect_inspector": [1090.0, 210.0, 90.0, 22.0] }],
+    "buttons": { "start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": null },
+    "notes_rect": [1012.0, 300.0, 316.0, 24.0] },
+  "add_station_rects": [{ "task": 3, "project": "/Users/me/gilvt", "rect": [960.0, 190.0, 22.0, 22.0] }]
+}
+```
+
 ### `monitor.chat`
 
 「◎ 监控官」标签右侧的对话面板（`windows[].monitor.chat`，监控官关闭时整个为 `null`）。进程层面的状态在顶层 `chat_process`。回答是流式的：`messages[].text` 随时间增长，等 `status` 回到 `idle` 再断言完整内容。**历史只在内存里**，不写磁盘；「新对话」清空 `messages`。`rect` 一律是窗口坐标，上一帧没画出来的元素为 `null`。
@@ -409,6 +449,7 @@ Gilvt.app 从临时位置运行时，所有窗口的 pane 区域上方都有这�
 | `artifacts` | 对象或 `null` | 「产物」标签的内容，只有当前标签是 `artifacts` 时才非 `null`，见下 |
 | `source` | 字符串或 `null` | 正在跟随的会话在哪里运行：`local` / `remote`；没有跟随的会话时 `null` |
 | `loading` | 布尔 | 跟随的远端会话的历史还没有全部到达，时间线为空时显示「正在读取远端会话的过程…」 |
+| `board_row` | 对象或 `null` | 状态卡片下的「看板 #5 …」行：`{ card, text, rect }`；跟随的会话（本地）正在做某张看板卡时才有。点击 = 打开看板并选中那一站 |
 | `subagent_summary` | 对象或 `null` | 「过程」标签顶部的 subagent 摘要：`{ rect, rows, fold_rect }`；没画出来（不在「过程」标签、没有 subagent、会话还在加载）时为 `null`。`rows` 是画出来的行，`[{ id, state, rect }]`，运行中的在前，已完成的在「已完成 N 个」展开后才列出（`state` 取值同 `subagents[].state`；点一行会在时间线里定位到那个 subagent）。`fold_rect` 是「已完成 N 个」折叠行，没有已完成的 subagent 时为 `null` |
 | `config` | 对象或 `null` | M5a「配置」标签的只读摘要，只有当前标签是 `config` 时才非 `null`，见下 |
 
