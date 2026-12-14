@@ -342,28 +342,48 @@ fn hidden_cursor_hides_then_restores_the_cursor() {
     ends_idle(&r);
 }
 
-/// A `gilvt` that prints what the real `gilvt board` prints (formats from gilvt-cli's `board_tests.rs`) and
-/// logs `cwd|args|stdin` per call; the scenarios' `gilvt` is replaced by it.
-fn stub_gilvt(dir: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+/// A `gilvt` for the board scenarios. Reads (`list --json`, `next --json`) answer with what the real renderer
+/// (`gilvt_board::list_json`, the card serialization `gilvt board next --json` prints) produces over a real
+/// board in the state the scenario has reached, so a format change in gilvt-board breaks the test instead of the
+/// scenario's `python3` parsing silently. Writes are logged as `cwd|args|stdin` and advance the stage.
+fn stub_gilvt(dir: &Path, project: &Path) -> (std::path::PathBuf, std::path::PathBuf) {
+    use gilvt_board::{Board, Op, Status};
+    let (mut board, _) = Board::open(&dir.join("board.db")).unwrap();
+    let state = dir.join("state");
+    std::fs::create_dir_all(&state).unwrap();
+    let dump = |board: &Board, stage: usize| {
+        let snap = board.snapshot().unwrap();
+        std::fs::write(state.join(format!("list-{stage}.json")), format!("{}\n", gilvt_board::list_json(&snap, Some(project), false))).unwrap();
+        let next = board.next(project).unwrap().map(|id| serde_json::to_string(&board.card_detail(id).unwrap().card).unwrap());
+        std::fs::write(state.join(format!("next-{stage}.json")), format!("{}\n", next.unwrap_or_else(|| "null".into()))).unwrap();
+    };
+    let project_dir = project.to_path_buf();
+    dump(&board, 0);
+    let task = board.apply(&Op::Add { project_dir: project_dir.clone(), title: "Board demo".into(), parent: None, task: true, note: None }, None, 1).unwrap().ids[0];
+    dump(&board, 1);
+    let titles = ["Data model", "CLI", "UI"].map(String::from).to_vec();
+    let first = board.apply(&Op::AddMany { project_dir, parent: Some(task), titles }, None, 2).unwrap().ids[0];
+    dump(&board, 2);
+    board.apply(&Op::SetStatus { id: first, status: Status::Doing, note: None }, None, 3).unwrap();
+    dump(&board, 3);
     let (bin, log) = (dir.join("gilvt-stub"), dir.join("calls.log"));
     let script = format!(
         r##"#!/bin/sh
+state='{state}'
+stage=$(cat "$state/stage" 2>/dev/null || echo 0)
 in=""
 case "$*" in *" -") in=$(cat | tr '\n' '/');; esac
-echo "$PWD|$*|$in" >> '{log}'
 case "$2" in
-  add) case "$*" in *--task*) echo "已添加任务 #1 Board demo";; *) echo "已添加 #2 #3 #4 到 #1 Board demo";; esac;;
-  next) echo "#2 Data model";;
-  list) printf '任务 #1 Board demo 0/3\n  进行中  #2 Data model\n  待做    #3 CLI\n';;
-  start) echo "#$3 Data model → 进行中";;
-  show) echo "#$3 Data model";;
-  done) echo "#$3 Data model → 完成";;
+  list|next|show)
+    echo "$PWD|$*|$in" >> '{log}'
+    case "$*" in *--json*) cat "$state/$2-$stage.json";; *) echo "#$3 Data model";; esac;;
+  *) echo "$PWD|$*|$in" >> '{log}'; echo $((stage + 1)) > "$state/stage"; echo "ok";;
 esac
 "##,
+        state = state.display(),
         log = log.display()
     );
     std::fs::write(&bin, script).unwrap();
-    std::os::unix::fs::PermissionsExt::set_mode(&mut std::fs::metadata(&bin).unwrap().permissions(), 0o755);
     std::fs::set_permissions(&bin, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     (bin, log)
 }
@@ -388,7 +408,7 @@ fn calls(log: &Path, cwd: &Path) -> Vec<String> {
 #[test]
 fn board_split_creates_a_task_with_three_changes_then_starts_and_finishes_the_first() {
     let setup = common::Setup::new();
-    let (stub, log) = stub_gilvt(setup.dir.path());
+    let (stub, log) = stub_gilvt(setup.dir.path(), &setup.cwd);
     let s = with_stub(builtin("board-split"), &stub);
     let cwd = setup.cwd.clone();
     let r = common::run_in(setup, &s, vec![], Opts::default());
@@ -397,10 +417,11 @@ fn board_split_creates_a_task_with_three_changes_then_starts_and_finishes_the_fi
         calls(&log, &cwd),
         [
             "board add --task Board demo|",
+            "board list --json|",
             "board add --under 1 -|Data model/CLI/UI/",
-            "board next|",
+            "board next --json|",
             "board start 2|",
-            "board list|",
+            "board list --json|",
             "board done 2 --note Data model done|",
         ]
         .map(String::from),
@@ -412,7 +433,7 @@ fn board_split_creates_a_task_with_three_changes_then_starts_and_finishes_the_fi
 #[test]
 fn board_continue_shows_then_starts_the_card_named_in_the_prompt() {
     let setup = common::Setup::new();
-    let (stub, log) = stub_gilvt(setup.dir.path());
+    let (stub, log) = stub_gilvt(setup.dir.path(), &setup.cwd);
     let prompt = "继续看板 #7「CLI」（任务 #1 Board demo）。先运行 `gilvt board show 7`".to_string();
     // No `@scenario:`: the prompt alone selects the scenario.
     let (scenario, rest) = gilvt_fake_agent::scenario::select(None, Some(&prompt), Path::new("/nonexistent")).unwrap();

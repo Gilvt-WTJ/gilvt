@@ -145,7 +145,7 @@ fn feed_and_wait(mut child: std::process::Child, input: Vec<u8>) -> Option<Strin
         match child.try_wait() {
             Ok(Some(_)) => {
                 // The pipe closes with the child (unless it left a background process holding it).
-                return reader.and_then(|rx| rx.recv_timeout(Duration::from_millis(200)).ok());
+                return reader.and_then(|rx| rx.recv_timeout(Duration::from_secs(1)).ok());
             }
             Err(_) => return None,
             Ok(None) => std::thread::sleep(Duration::from_millis(5)),

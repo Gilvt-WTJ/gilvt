@@ -16,5 +16,6 @@ toml.workspace = true
 
 [dev-dependencies]
 gilvt-agent.workspace = true
+gilvt-board.workspace = true
 gilvt-monitor.workspace = true
 tempfile.workspace = true

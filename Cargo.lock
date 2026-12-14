@@ -2291,6 +2291,7 @@ name = "gilvt-fake-agent"
 version = "0.7.0"
 dependencies = [
  "gilvt-agent",
+ "gilvt-board",
  "gilvt-monitor",
  "libc",
  "serde",
