@@ -2231,6 +2231,7 @@ version = "0.7.0"
 dependencies = [
  "async-channel 2.5.0",
  "gilvt-agent",
+ "gilvt-board",
  "gilvt-client",
  "gilvt-i18n",
  "gilvt-ipc",
