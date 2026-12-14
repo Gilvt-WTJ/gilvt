@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/gilvt-term", "crates/gilvt-shell", "crates/gilvt-ipc", "crates/gilvt-viewer", "crates/gilvt-markdown", "crates/gilvt-mermaid", "crates/gilvt-finder", "crates/gilvt-agent", "crates/gilvt-config", "crates/gilvt-cli", "crates/gilvt-app", "crates/gilvt-fake-agent", "crates/gilvt-snapshot", "crates/gilvt-editor", "crates/gilvt-monitor", "crates/gilvt-theme", "crates/gilvt-remote", "crates/gilvt-i18n", "crates/gilvt-client"]
+members = ["crates/gilvt-term", "crates/gilvt-shell", "crates/gilvt-ipc", "crates/gilvt-viewer", "crates/gilvt-markdown", "crates/gilvt-mermaid", "crates/gilvt-finder", "crates/gilvt-agent", "crates/gilvt-config", "crates/gilvt-cli", "crates/gilvt-app", "crates/gilvt-fake-agent", "crates/gilvt-snapshot", "crates/gilvt-editor", "crates/gilvt-monitor", "crates/gilvt-theme", "crates/gilvt-remote", "crates/gilvt-i18n", "crates/gilvt-client", "crates/gilvt-board"]
 
 [workspace.package]
 edition = "2021"
@@ -32,6 +32,7 @@ syntect = { version = "5.3", default-features = false, features = ["default-fanc
 toml = "0.8"
 toml_edit = "0.22"
 tempfile = "3"
+rusqlite = { version = "0.32", features = ["bundled"] }
 gilvt-agent = { path = "crates/gilvt-agent" }
 gilvt-config = { path = "crates/gilvt-config" }
 gilvt-monitor = { path = "crates/gilvt-monitor" }
@@ -47,6 +48,7 @@ gilvt-snapshot = { path = "crates/gilvt-snapshot" }
 gilvt-editor = { path = "crates/gilvt-editor" }
 gilvt-i18n = { path = "crates/gilvt-i18n" }
 gilvt-client = { path = "crates/gilvt-client" }
+gilvt-board = { path = "crates/gilvt-board" }
 
 # Dependencies (syntect, fancy-regex, similar, gpui) are 10x slower unoptimized; optimize them
 # in debug builds too. Workspace crates keep fast incremental debug builds.

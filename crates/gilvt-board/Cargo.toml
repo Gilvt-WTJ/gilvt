@@ -1,0 +1,13 @@
+[package]
+name = "gilvt-board"
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+
+[dependencies]
+gilvt-agent.workspace = true
+rusqlite.workspace = true
+libc = "0.2"
+
+[dev-dependencies]
+tempfile.workspace = true

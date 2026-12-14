@@ -1,0 +1,92 @@
+use crate::{Access, Board, BoardError, Opened};
+use rusqlite::Connection;
+
+fn db_path(dir: &tempfile::TempDir) -> std::path::PathBuf {
+    dir.path().join("board.db")
+}
+
+fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
+    let mut stmt = conn.prepare(&format!("PRAGMA table_info(\"{table}\")")).unwrap();
+    stmt.query_map([], |r| r.get::<_, String>(1)).unwrap().map(Result::unwrap).collect()
+}
+
+#[test]
+fn fresh_db_has_schema_v1() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    let (board, opened) = Board::open(&path).unwrap();
+    assert_eq!(opened, Opened::Fresh);
+    assert_eq!(board.access(), Access::ReadWrite);
+    drop(board);
+
+    let conn = Connection::open(&path).unwrap();
+    let v: String = conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, "1");
+    let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
+    assert_eq!(mode, "wal");
+    assert_eq!(table_columns(&conn, "meta"), ["key", "value"]);
+    assert_eq!(table_columns(&conn, "projects"), ["id", "path", "name", "color", "order", "created_at"]);
+    assert_eq!(
+        table_columns(&conn, "cards"),
+        ["id", "project_id", "parent_id", "kind", "title", "status", "notes", "order", "created_at", "updated_at"]
+    );
+    assert_eq!(table_columns(&conn, "events"), ["id", "card_id", "at", "kind", "text", "agent", "session_id"]);
+    assert_eq!(table_columns(&conn, "card_sessions"), ["card_id", "agent", "session_id", "role", "at"]);
+    let idx: i64 = conn
+        .query_row("SELECT count(*) FROM sqlite_master WHERE type='index' AND tbl_name='card_sessions' AND sql LIKE '%agent, session_id%'", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(idx, 1);
+}
+
+#[test]
+fn reopen_is_existing() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    drop(Board::open(&path).unwrap());
+    let (_board, opened) = Board::open(&path).unwrap();
+    assert_eq!(opened, Opened::Existing);
+}
+
+#[test]
+fn newer_schema_opens_read_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    drop(Board::open(&path).unwrap());
+    Connection::open(&path).unwrap().execute("UPDATE meta SET value='2' WHERE key='schema_version'", []).unwrap();
+
+    let (board, opened) = Board::open(&path).unwrap();
+    assert_eq!(opened, Opened::Existing);
+    assert_eq!(board.access(), Access::ReadOnlyNewer);
+    assert!(board.data_version().is_ok());
+    assert_eq!(BoardError::NewerVersion.to_string(), "看板由更新版本的 gilvt 写入");
+}
+
+#[test]
+fn corrupt_file_is_moved_aside() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    std::fs::write(&path, b"not a database").unwrap();
+
+    let (board, opened) = Board::open(&path).unwrap();
+    let Opened::Recovered { moved_to } = opened else { panic!("expected Recovered, got {opened:?}") };
+    assert!(moved_to.file_name().unwrap().to_str().unwrap().starts_with("board.db.bad-"));
+    assert_eq!(std::fs::read(&moved_to).unwrap(), b"not a database");
+    assert_eq!(board.access(), Access::ReadWrite);
+}
+
+#[test]
+fn open_existing_read_only_missing_is_none() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    assert!(Board::open_existing_read_only(&path).unwrap().is_none());
+    assert!(!path.exists());
+}
+
+#[test]
+fn open_existing_read_only_reads_existing_board() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    drop(Board::open(&path).unwrap());
+    let board = Board::open_existing_read_only(&path).unwrap().expect("board exists");
+    assert!(board.data_version().is_ok());
+}
