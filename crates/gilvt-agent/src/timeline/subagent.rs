@@ -27,6 +27,12 @@ pub(super) struct Sub {
     /// Rows waiting for their parent call (not linked yet, or the call not seen yet).
     pub(super) items: Vec<Item>,
     result: Option<String>,
+    /// The whole final reply `result` is the first sentence of.
+    full_result: Option<String>,
+    /// Launched asynchronously (`isAsync`): the parent call returned at once.
+    background: bool,
+    /// Tokens of the subagent's own replies.
+    tokens: u64,
     /// `result` came from the parent's tool result / a task notification.
     official: bool,
     done: bool,
@@ -149,9 +155,15 @@ impl Timeline {
     /// total is counted right away either way, so it is never short).
     fn count_sub_tokens(&mut self, agent_id: &str, tokens: u64) {
         self.session_tokens += tokens;
+        if tokens > 0 {
+            self.subs.entry(agent_id.to_string()).or_default().tokens += tokens;
+        }
         match self.turn_of_linked_parent(agent_id) {
             Some(turn) => self.turns[turn].tokens += tokens,
             None => self.subs.entry(agent_id.to_string()).or_default().pending_tokens += tokens,
+        }
+        if tokens > 0 {
+            self.adopt(agent_id);
         }
     }
 
@@ -196,6 +208,9 @@ impl Timeline {
             agent_type: sub.agent_type.clone(),
             result: sub.result.clone(),
             done: sub.done,
+            full_result: sub.full_result.clone(),
+            background: sub.background,
+            tokens: (sub.tokens > 0).then_some(sub.tokens),
         };
         let rows = mem::take(&mut sub.items);
         let pending = mem::take(&mut sub.pending_tokens);
@@ -238,6 +253,7 @@ impl Timeline {
         let sentence = first_sentence(text);
         if !sentence.is_empty() && (official || !sub.official) {
             sub.result = Some(sentence);
+            sub.full_result = Some(text.trim().to_string());
             sub.official |= official;
         }
         sub.done |= done;
@@ -299,6 +315,10 @@ impl Timeline {
         let completed = tool_use_result.and_then(|r| str_field(r, "status")) == Some("completed");
         let is_async = tool_use_result.is_some_and(|r| r.get("isAsync").and_then(Value::as_bool) == Some(true))
             || text.starts_with("Async agent launched");
+        if is_async {
+            self.subs.entry(agent_id.clone()).or_default().background = true;
+            self.adopt(&agent_id);
+        }
         if completed || (tool_use_result.is_none() && !is_async) {
             let report = tool_use_result.and_then(|r| r.get("content")).map(content_text).unwrap_or_default();
             let report = if report.is_empty() { hand_back(text).to_string() } else { report };

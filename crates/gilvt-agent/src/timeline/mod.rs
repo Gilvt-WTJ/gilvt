@@ -7,12 +7,13 @@
 mod claude;
 mod codex;
 mod hooks;
+mod ledger;
 mod model;
 mod plan;
 mod subagent;
 pub(crate) mod text;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, SystemTime};
 
 use serde_json::Value;
@@ -20,6 +21,7 @@ use serde_json::Value;
 use crate::event::AgentKind;
 
 pub use model::{Anchor, Approval, Detail, Item, ItemStatus, SubagentInfo, ToolItem, Turn, TurnOutcome};
+pub use ledger::{Subagent, SubagentLoad, SubagentState};
 pub use plan::{PlanItem, PlanState};
 pub use text::error_excerpt;
 pub(crate) use text::parse_timestamp;
@@ -89,6 +91,8 @@ pub struct Timeline {
     codex_background_followups: HashMap<String, String>,
     /// Codex subagent thread/path -> the original `spawn_agent` call.
     codex_subagents: HashMap<String, String>,
+    /// Codex `wait` calls that wait for a spawned agent (not a background terminal).
+    codex_subagent_waits: HashSet<String>,
     /// Timestamp of the previous transcript record (thinking duration).
     last_ts: Option<SystemTime>,
     unparsed: usize,
@@ -112,6 +116,7 @@ impl Timeline {
             codex_background: HashMap::new(),
             codex_background_followups: HashMap::new(),
             codex_subagents: HashMap::new(),
+            codex_subagent_waits: HashSet::new(),
             last_ts: None,
             unparsed: 0,
             plan: plan::Plan::default(),

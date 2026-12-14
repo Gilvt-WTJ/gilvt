@@ -66,6 +66,7 @@ pub use title::{
     NO_PROMPT,
 };
 pub use timeline::{
-    error_excerpt, Anchor, Approval, Detail, Item, ItemStatus, PlanItem, PlanState, SubagentInfo, Timeline, ToolItem, Turn,
+    error_excerpt, Anchor, Approval, Detail, Item, ItemStatus, PlanItem, PlanState, Subagent, SubagentInfo,
+    SubagentLoad, SubagentState, Timeline, ToolItem, Turn,
     TurnOutcome, ANSWER_TO_REJECTION, MAX_ITEMS, MAX_TURNS,
 };

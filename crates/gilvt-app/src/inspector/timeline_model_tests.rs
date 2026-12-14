@@ -35,7 +35,7 @@ fn turn(index: u32, items: Vec<Item>) -> Turn {
 fn task(children: Vec<Item>) -> ToolItem {
     let mut t = tool("task1", "Task", "查找现有分页实现");
     t.anchor = None;
-    t.subagent = Some(SubagentInfo { agent_id: "a1".into(), agent_type: Some("Explore".into()), result: Some("Found 2 existing patterns".into()), done: true });
+    t.subagent = Some(SubagentInfo { agent_id: "a1".into(), agent_type: Some("Explore".into()), result: Some("Found 2 existing patterns".into()), done: true, ..Default::default() });
     t.children = children;
     t
 }

@@ -82,9 +82,9 @@ fn completed_item(tl: &mut Timeline, item: &Value, ts: Option<SystemTime>) {
             .map(|(_, value)| value.clone()).filter(|value| !value.is_empty())
     });
     let agent_id = if !thread.is_empty() { thread } else { path };
+    let old = tool.subagent.take().unwrap_or_default();
     tool.subagent = Some(SubagentInfo {
-        agent_id: agent_id.to_string(), agent_type,
-        result: tool.subagent.as_ref().and_then(|sub| sub.result.clone()), done: kind == "completed",
+        agent_id: agent_id.to_string(), agent_type, done: kind == "completed", background: true, ..old
     });
     match kind {
         "completed" => {
@@ -128,6 +128,7 @@ fn response_item(tl: &mut Timeline, p: &Value, ts: Option<SystemTime>) {
             if link_background_followup(tl, id, name, &args) {
                 return;
             }
+            mark_subagent_wait(tl, id, name, &args);
             tl.plan.apply_call(id, name, &args);
             tl.transcript_tool(ToolCall::new(id, name, &args), ts);
             mark_subagent_call(tl, id, name, &args);
@@ -158,6 +159,9 @@ fn response_item(tl: &mut Timeline, p: &Value, ts: Option<SystemTime>) {
             }
             if subagent_started(&body) && tl.tool_mut(&target).is_some_and(|tool| tool.subagent.is_some()) {
                 if let Some(tool) = tl.tool_mut(&target) {
+                    if let Some(sub) = tool.subagent.as_mut() {
+                        sub.background = true;
+                    }
                     tool.detail.output = super::text::detail_output(&body);
                     tool.status = ItemStatus::Running;
                     tool.ended = None;
@@ -191,12 +195,29 @@ fn mark_subagent_call(tl: &mut Timeline, id: &str, name: &str, input: &Value) {
     let agent_type = (!task.is_empty()).then_some(task).or_else(|| str_field(input, "agent_type").filter(|s| !s.is_empty()));
     if let Some(tool) = tl.tool_mut(id) {
         tool.subagent = Some(SubagentInfo {
-            agent_id: task.to_string(), agent_type: agent_type.map(str::to_string), result: None, done: false,
+            agent_id: task.to_string(), agent_type: agent_type.map(str::to_string), ..SubagentInfo::default()
         });
     }
     if !task.is_empty() {
         tl.codex_subagents.insert(task.to_string(), id.to_string());
         tl.codex_subagents.insert(format!("/root/{task}"), id.to_string());
+    }
+}
+
+/// A `wait` on spawned agents (collab `wait { ids: [...] }`; any string argument, or string in an array
+/// argument, naming a known subagent thread / path / task name): the parent is waiting for its subagents.
+fn mark_subagent_wait(tl: &mut Timeline, id: &str, name: &str, input: &Value) {
+    if !matches!(name, "wait" | "wait_agent") {
+        return;
+    }
+    let Some(args) = input.as_object() else { return };
+    let names = args.values().flat_map(|v| match v {
+        Value::String(s) => vec![s.as_str()],
+        Value::Array(a) => a.iter().filter_map(Value::as_str).collect(),
+        _ => Vec::new(),
+    });
+    if names.into_iter().any(|n| tl.codex_subagents.contains_key(n)) {
+        tl.codex_subagent_waits.insert(id.to_string());
     }
 }
 

@@ -54,13 +54,19 @@ pub struct Detail {
 }
 
 /// The subagent a Claude Task / Agent or Codex `spawn_agent` call started.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SubagentInfo {
     pub agent_id: String,
     pub agent_type: Option<String>,
     /// First sentence of the subagent's final reply (the 「↩ …」 line).
     pub result: Option<String>,
     pub done: bool,
+    /// The whole final reply (`result` is its first sentence).
+    pub full_result: Option<String>,
+    /// Runs on after its call returned (Claude `isAsync`, Codex `spawn_agent`): only its own completion ends it.
+    pub background: bool,
+    /// Tokens of the subagent's own replies (Claude transcript), when any were seen.
+    pub tokens: Option<u64>,
 }
 
 /// One tool call.
