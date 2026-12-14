@@ -22,6 +22,7 @@ fn item<'a>(s: &'a Session, project: &str, current: bool) -> Item<'a> {
 fn status_names_cover_every_status() {
     let table = [
         (Status::Thinking, "thinking", ""),
+        (Status::Waiting { subagents: 2 }, "waiting", ""),
         (Status::Tool { label: "Bash(go test ./...)".into() }, "running_tool", "Bash(go test ./...)"),
         (Status::NeedsApproval { action: "Bash(rm -rf build/)".into() }, "awaiting_approval", "Bash(rm -rf build/)"),
         (Status::Asking { question: "  Cats or dogs?\nmore".into() }, "awaiting_answer", "Cats or dogs?"),
@@ -75,7 +76,7 @@ fn sidebar_rows_in_visual_order() {
     ]
     .into();
     let rect = |id: RectId| rects.get(&id).copied();
-    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &rect, None, &|_| None);
+    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &rect, None, &|_| None, &|_| Vec::new());
     let rows: Vec<(&str, &str, &str, bool)> =
         sb.rows.iter().map(|r| (r.session.as_str(), r.section.as_str(), r.status, r.visible)).collect();
     assert_eq!(
@@ -105,14 +106,14 @@ fn sidebar_rows_in_visual_order() {
     assert_eq!((sb.sections[3].rect, sb.sections[0].rect), (Some([0.0, 400.0, 240.0, 22.0]), None), "header n records as SidebarSection(n)");
 
     // Renaming the collapsed session shows its row, right after its section's header.
-    let sb = sidebar(Some(&m), Grouping::Project, Some(&idle.key), &lookup, &rect, None, &|_| None);
+    let sb = sidebar(Some(&m), Grouping::Project, Some(&idle.key), &lookup, &rect, None, &|_| None, &|_| Vec::new());
     assert_eq!((sb.rows[3].session.as_str(), sb.rows[3].section.as_str(), sb.rows[3].visible), ("claude:idle", "project:web", true));
     assert_eq!(sb.rows[3].rect, Some([8.0, 430.0, 224.0, 52.0]), "the rename row is drawn as row 3");
 
     // By status: groups are named after their titles.
     view.grouping = Grouping::Status;
     let m = build(&items, &[], &view, t0, &|_| "12:40".into());
-    let sb = sidebar(Some(&m), Grouping::Status, None, &lookup, &rect, Some(&[gone.key.clone()]), &|_| None);
+    let sb = sidebar(Some(&m), Grouping::Status, None, &lookup, &rect, Some(&[gone.key.clone()]), &|_| None, &|_| Vec::new());
     let names: Vec<&str> = sb.sections.iter().map(|s| s.name.as_str()).collect();
     assert_eq!(names, ["needs_you", "status:等你处理", "status:执行中", "status:空闲", "ended"]);
     assert_eq!(sb.group_by, "status");
@@ -121,7 +122,7 @@ fn sidebar_rows_in_visual_order() {
     let buttons: Vec<(&str, Option<Rect4>)> = confirm.buttons.iter().map(|b| (b.label.as_str(), b.rect)).collect();
     assert_eq!(buttons, [("取消", None), ("移到废纸篓", Some([150.0, 700.0, 80.0, 20.0]))]);
 
-    let hidden = sidebar(None, Grouping::Project, None, &lookup, &rect, None, &|_| None);
+    let hidden = sidebar(None, Grouping::Project, None, &lookup, &rect, None, &|_| None, &|_| Vec::new());
     assert!(!hidden.visible && hidden.rows.is_empty() && hidden.sections.is_empty());
 }
 
@@ -235,7 +236,7 @@ fn sidebar_rows_carry_git_only_when_the_row_draws_a_line() {
     let sessions = [live.clone(), gone.clone()];
     let lookup = |k: &SessionKey| sessions.iter().find(|s| &s.key == k);
     let git = |_: &SessionKey| Some(git_info(Some("main"), false));
-    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &|_| None, None, &git);
+    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &|_| None, None, &git, &|_| Vec::new());
     let by = |id: &str| sb.rows.iter().find(|r| r.session == id).unwrap();
     assert_eq!(by("claude:live").git.as_ref().map(|g| g.line.as_str()), Some("⎇ main ●2"));
     assert!(by("claude:gone").git.is_none(), "an ended row draws no git line, so it reports none");
@@ -284,7 +285,7 @@ fn a_terminal_row_maps_to_kind_terminal_without_a_session() {
     ]
     .into();
     let rect = |id: RectId| rects.get(&id).copied();
-    let sb = sidebar(Some(&m), Grouping::Project, None, &|_| None, &rect, None, &|_| None);
+    let sb = sidebar(Some(&m), Grouping::Project, None, &|_| None, &rect, None, &|_| None, &|_| Vec::new());
     let r = &sb.rows[0];
     assert_eq!((r.kind, r.session.as_str(), r.agent, r.status, r.cwd.as_str()), ("terminal", "", "", "terminal", "/work/repo"));
     assert_eq!((r.section.as_str(), r.pane, r.rect), ("project:repo", Some(7), Some([8.0, 96.0, 224.0, 40.0])));
@@ -295,7 +296,7 @@ fn a_terminal_row_maps_to_kind_terminal_without_a_session() {
     assert_eq!(buttons, [("project", true, false), ("status", false, true)]);
     // Grouped by status the terminals sit in their own, collapsed group.
     let by_status = build(&[], &[TerminalItem { pane: 7, name: "zsh".into(), project: "repo".into(), location: String::new(), git: None, cwd: String::new(), current: false }], &SidebarState::new(false, Grouping::Status), t0, &|_| "12:40".into());
-    let sb = sidebar(Some(&by_status), Grouping::Status, None, &|_| None, &rect, None, &|_| None);
+    let sb = sidebar(Some(&by_status), Grouping::Status, None, &|_| None, &rect, None, &|_| None, &|_| Vec::new());
     assert_eq!((sb.sections[0].name.as_str(), sb.sections[0].collapsed, sb.sections[0].count), ("terminals", true, 1));
     assert_eq!((sb.rows[0].section.as_str(), sb.rows[0].visible), ("terminals", false));
 }
@@ -401,7 +402,7 @@ fn rows_carry_their_host() {
     let items = [item(&local, "lab", false), item(&remote, "lab", false)];
     let m = build(&items, &[], &SidebarState::default(), t0, &|_| "12:40".into());
     let lookup = |k: &SessionKey| sessions.iter().find(|s| &s.key == k);
-    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &|_| None, None, &|_| None);
+    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &|_| None, None, &|_| None, &|_| Vec::new());
     let hosts: Vec<(String, Option<String>)> = sb.rows.iter().map(|r| (r.session.clone(), r.host.clone())).collect();
     assert!(hosts.contains(&("claude:l".into(), Some("local".into()))), "{hosts:?}");
     assert!(hosts.contains(&("dev@h:22|claude:r".into(), Some("dev@h:22".into()))), "{hosts:?}");
@@ -450,4 +451,87 @@ fn agent_hint_lists_its_buttons_in_drawing_order() {
     assert_eq!(ds.text, h.text);
     assert_eq!(ds.buttons.iter().map(|b| b.label).collect::<Vec<_>>(), ["复制配置", "Agent 设置…", "不再提示"]);
     assert_eq!(ds.buttons.iter().map(|b| b.rect).collect::<Vec<_>>(), [Some([1.0, 2.0, 3.0, 4.0]), None, None]);
+}
+
+#[test]
+fn a_waiting_row_counts_its_running_subagents_and_lists_them() {
+    use gilvt_agent::SubagentState;
+    let t0 = Instant::now();
+    let mut waiting = session(AgentKind::Claude, "w", Status::Waiting { subagents: 2 }, t0);
+    waiting.subagents_running = 2;
+    let mut busy = session(AgentKind::Claude, "b", Status::Thinking, t0);
+    busy.subagents_running = 1;
+    let idle = session(AgentKind::Claude, "i", Status::Idle, t0);
+    let sessions = [waiting.clone(), busy.clone(), idle.clone()];
+    let items = [item(&waiting, "lab", false), item(&busy, "lab", false), item(&idle, "lab", false)];
+    let m = build(&items, &[], &SidebarState::default(), t0, &|_| "12:40".into());
+    let lookup = |k: &SessionKey| sessions.iter().find(|s| &s.key == k);
+    let subs = |k: &SessionKey| if *k == waiting.key { vec![subagent(&sub("a", SubagentState::Running, 10, None), at(82))] } else { Vec::new() };
+    let sb = sidebar(Some(&m), Grouping::Project, None, &lookup, &|_| None, None, &|_| None, &subs);
+    let by = |id: &str| sb.rows.iter().find(|r| r.name == format!("task {id}")).unwrap();
+    assert_eq!((by("w").status, by("w").running_subagents, by("w").subagents.len()), ("waiting", 2, 1));
+    assert_eq!((by("b").status, by("b").running_subagents, by("b").subagents.len()), ("thinking", 1, 0), "all states report the count");
+    assert_eq!((by("i").running_subagents, by("i").subagents.len()), (0, 0));
+}
+
+fn at(s: u64) -> std::time::SystemTime {
+    std::time::UNIX_EPOCH + Duration::from_secs(1_000_000 + s)
+}
+
+fn sub(id: &str, state: gilvt_agent::SubagentState, started: u64, ended: Option<u64>) -> gilvt_agent::Subagent {
+    gilvt_agent::Subagent {
+        id: id.into(),
+        agent_id: None,
+        name: "查找调用点".into(),
+        agent_type: Some("Explore".into()),
+        background: true,
+        state,
+        started: Some(at(started)),
+        ended: ended.map(at),
+        current_step: Some("Grep(fn transition)".into()),
+        steps: 14,
+        tokens: None,
+        result: None,
+        files: vec!["/r/a.rs".into()],
+    }
+}
+
+#[test]
+fn a_subagent_reports_its_state_and_elapsed_time() {
+    use gilvt_agent::SubagentState as S;
+    let running = subagent(&sub("a", S::Running, 10, None), at(82));
+    assert_eq!((running.state, running.elapsed_ms, running.steps, running.background), ("running", Some(72_000), 14, true));
+    assert_eq!((running.current_step.as_deref(), running.agent_type.as_deref(), running.files.as_slice()), (Some("Grep(fn transition)"), Some("Explore"), &["/r/a.rs".to_string()][..]));
+    let table = [(S::Done, "done"), (S::Failed, "failed"), (S::Interrupted, "interrupted"), (S::Lost, "lost")];
+    for (state, name) in table {
+        let got = subagent(&sub("a", state, 10, Some(40)), at(999));
+        assert_eq!((got.state, got.elapsed_ms), (name, Some(30_000)), "{name} stops at its end");
+    }
+    let unknown = subagent(&sub("a", S::Lost, 10, None), at(999));
+    assert_eq!(unknown.elapsed_ms, None);
+}
+
+#[test]
+fn the_summary_lists_the_drawn_rows_by_index() {
+    use crate::inspector::subagents_model::summary;
+    use gilvt_agent::SubagentState as S;
+    let subs = [sub("r", S::Running, 10, None), sub("d", S::Done, 0, Some(30)), sub("f", S::Failed, 0, Some(20))];
+    let rects: HashMap<RectId, Rect4> = [
+        (RectId::SubagentSummary, [10.0, 10.0, 300.0, 100.0]),
+        (RectId::SubagentSummaryRow(0), [12.0, 30.0, 296.0, 16.0]),
+        (RectId::SubagentSummaryRow(1), [12.0, 70.0, 296.0, 16.0]),
+        (RectId::SubagentSummaryFold, [12.0, 50.0, 296.0, 14.0]),
+    ]
+    .into();
+    let rect = |id: RectId| rects.get(&id).copied();
+    let folded = subagent_summary(&summary(&subs, false, at(40)).unwrap(), &rect);
+    assert_eq!(folded.rect, Some([10.0, 10.0, 300.0, 100.0]));
+    assert_eq!(folded.rows, [crate::debug_state::SubagentSummaryRow { id: "r".into(), state: "running", rect: Some([12.0, 30.0, 296.0, 16.0]) }]);
+    assert_eq!(folded.fold_rect, Some([12.0, 50.0, 296.0, 14.0]));
+    let open = subagent_summary(&summary(&subs, true, at(40)).unwrap(), &rect);
+    let rows: Vec<(&str, &str)> = open.rows.iter().map(|r| (r.id.as_str(), r.state)).collect();
+    assert_eq!(rows, [("r", "running"), ("d", "done"), ("f", "failed")], "finished ones latest end first");
+    assert_eq!(open.rows[1].rect, Some([12.0, 70.0, 296.0, 16.0]));
+    let none = subagent_summary(&summary(&subs[..1], false, at(40)).unwrap(), &rect);
+    assert_eq!(none.fold_rect, None, "no finished rows, no fold line");
 }

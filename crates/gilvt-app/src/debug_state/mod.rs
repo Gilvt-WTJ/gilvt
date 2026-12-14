@@ -741,6 +741,29 @@ pub struct Row {
     pub summary: Option<String>,
     /// "local" or the HostId of an agent row's session; null for terminal rows.
     pub host: Option<String>,
+    /// How many subagents the session has running (0 for terminal rows and ended sessions).
+    pub running_subagents: usize,
+    /// The session's subagents (`Agents::subagents`: running first, `lost` once the session is not live); [] for
+    /// terminal rows.
+    pub subagents: Vec<Subagent>,
+}
+
+/// `sidebar.rows[].subagents[]`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct Subagent {
+    /// The spawner call's tool-use id (as `inspector.subagent_summary.rows[].id`).
+    pub id: String,
+    pub name: String,
+    pub agent_type: Option<String>,
+    pub background: bool,
+    /// running | done | failed | interrupted | lost.
+    pub state: &'static str,
+    /// The latest still-open call inside it (`Read(foo.rs)`).
+    pub current_step: Option<String>,
+    pub steps: usize,
+    /// Running: now - start; else end - start; null when a time is unknown.
+    pub elapsed_ms: Option<u64>,
+    pub files: Vec<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1273,6 +1296,27 @@ pub struct Inspector {
     pub source: Option<&'static str>,
     /// A followed remote session's history has not all arrived yet.
     pub loading: bool,
+    /// The subagent summary over the 「过程」 list; null when it is not drawn (another tab, no subagents).
+    pub subagent_summary: Option<SubagentSummary>,
+}
+
+/// `inspector.subagent_summary`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SubagentSummary {
+    pub rect: Option<Rect4>,
+    /// The rows drawn: running ones first, then the finished ones while the fold is open.
+    pub rows: Vec<SubagentSummaryRow>,
+    /// The 「已完成 N 个」 fold line; null without finished rows.
+    pub fold_rect: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SubagentSummaryRow {
+    /// The spawner call's tool-use id.
+    pub id: String,
+    /// running | done | failed | interrupted | lost.
+    pub state: &'static str,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1487,6 +1531,19 @@ pub struct TimelineRow {
     /// title / history_turn: when the turn started, as drawn (「14:30:12」 for the title, 「14:30」 /
     /// 「昨天 14:30」 for a history turn); null for other kinds or an unknown start.
     pub started: Option<String>,
+    /// `subagent` rows that are open: the result block (Markdown); null when closed or without a result.
+    pub result_rect: Option<Rect4>,
+    /// An open `subagent`'s 「展开全部」 (a folded long result); null otherwise.
+    pub more_rect: Option<Rect4>,
+    /// An open `subagent`'s changed files, first edit first; [] otherwise.
+    pub files: Vec<SubagentFile>,
+}
+
+/// A file an open subagent changed (`inspector.rows[].files[]`).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct SubagentFile {
+    pub path: String,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Serialize)]

@@ -140,6 +140,7 @@ pub fn render(ws: &mut Workspace, window: &mut Window, cx: &mut Context<Workspac
         }
     };
     tick |= session_live && summary.as_ref().is_some_and(|m| !m.running.is_empty());
+    ws.inspector_mut().subagents.drawn = summary.clone();
     let summary = summary.map(|m| super::subagents_view::render(&m, &k, cx));
 
     let body = match tab {

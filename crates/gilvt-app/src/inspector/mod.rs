@@ -211,6 +211,8 @@ pub struct SubagentsUi {
     finished_open: Option<SessionKey>,
     /// The session the summary shows.
     session: Option<SessionKey>,
+    /// The summary as the last frame drew it (None: not drawn), for `gilvt debug state`.
+    pub drawn: Option<subagents_model::SummaryModel>,
 }
 
 impl SubagentsUi {

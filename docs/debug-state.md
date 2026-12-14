@@ -76,7 +76,7 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 | `session` | 字符串 | `"<agent>:<session_id>"`；终端行为 `""` |
 | `agent` | 字符串 | `claude` 或 `codex`；终端行为 `""` |
 | `name` | 字符串 | 显示的名字（改过名就是新名字；没有提示词时为「新会话」） |
-| `status` | 字符串 | `thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` / `ended`；终端行为 `terminal` |
+| `status` | 字符串 | `thinking` / `waiting`（只在等 subagent 完成）/ `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` / `ended`；终端行为 `terminal` |
 | `detail` | 字符串 | 状态带的问题 / 待审批动作 / 工具 / 错误的第一行；没有时为 `""` |
 | `line` | 字符串 | 第二行完整的状态文字，如 `? 在问你 · Cats or dogs?`、`✓ 完成未看 · 用时 4 分钟`、`● 后台任务运行中 · 2 个后台任务` |
 | `muted` | 布尔 | 静音（🔕） |
@@ -88,6 +88,8 @@ GUI 验收测试通过 socket 读取 gilvt 的界面状态（`Request::DebugStat
 | `rect` | rect 或 `null` | 整行（含圆角背景）；`visible` 为 `false`，或滚出左栏可见区时为 `null` |
 | `git` | 对象或 `null` | 会话目录的 git 状态，行上画了 git 行才有：`{ line, branch, detached, dirty, ahead, behind, linked_worktree, repo_root, repo }`。`line` 是行上画出的文字（`⎇ main ●2 ↑1↓0`；在 linked worktree 里前面加目录名：`gilvt-wt · ⎇ main`；放不下时先去掉 ↑↓、再去掉 ●，最后截断分支名）；`branch` 是分支名（detached HEAD 时 `null`），`detached` 是此时的短提交（否则 `null`），`dirty` 是有改动 / 未跟踪的路径数，`ahead` / `behind` 相对上游（没有上游为 0），`linked_worktree`，`repo_root` 是该工作树的顶层目录，`repo` 是主仓库的目录名（同一仓库的主目录与各 worktree 的会话 `repo` 相同，左栏按它归为同一个项目）。不在 git 仓库里、会话已结束、待恢复的行为 `null`；终端行总是 `null`。值约每 10 秒刷新，执行中的会话已有值时不刷新 |
 | `host` | 字符串或 `null` | 会话行：`"local"` 或会话所在的 ssh 主机（`user@hostname:port`）；终端行为 `null` |
+| `running_subagents` | 数字 | 会话正在运行的 subagent 数，任何 `status` 下都报（`waiting` 时就是在等的那几个）；终端行、没有 subagent 的会话为 `0` |
+| `subagents` | 数组 | 会话的 subagent，运行中的在前（开始早的在前），其余最近结束的在前；会话已不在运行时，没有结束记录的算 `lost`。终端行为 `[]`。每项：`{ id, name, agent_type, background, state, current_step, steps, elapsed_ms, files }`：`id` 是派发它的调用的 tool-use id（与 `inspector.subagent_summary.rows[].id` 相同）；`name` 是调用的 `description`（否则 agent 类型，再否则 `subagent`）；`agent_type` 字符串或 `null`；`background` 布尔，是否后台运行；`state` 为 `running` / `done` / `failed` / `interrupted` / `lost`（`lost`：进程已消失、没有完成记录）；`current_step` 是它里面最新还没结束的调用（`Read(foo.rs)`），没有时 `null`；`steps` 已结束的内部调用数；`elapsed_ms` 毫秒数，运行中为「现在 − 开始」，其余为「结束 − 开始」，开始或结束时间未知时 `null`；`files` 它改过的文件路径，先改的在前 |
 | `summary` | 字符串或 `null` | 行上紫色「✦ …」一行的文字（不含「✦ 」）：该会话 / 终端「✦ AI 总结」里「近期」的第一句。`[monitor]` 未开启、`sidebar_summary` 关闭、目录在 `exclude_paths` 里、或还没有总结时为 `null`（左栏只显示已有总结，不会触发总结） |
 
 ### `tabs[]`
@@ -407,6 +409,7 @@ Gilvt.app 从临时位置运行时，所有窗口的 pane 区域上方都有这�
 | `artifacts` | 对象或 `null` | 「产物」标签的内容，只有当前标签是 `artifacts` 时才非 `null`，见下 |
 | `source` | 字符串或 `null` | 正在跟随的会话在哪里运行：`local` / `remote`；没有跟随的会话时 `null` |
 | `loading` | 布尔 | 跟随的远端会话的历史还没有全部到达，时间线为空时显示「正在读取远端会话的过程…」 |
+| `subagent_summary` | 对象或 `null` | 「过程」标签顶部的 subagent 摘要：`{ rect, rows, fold_rect }`；没画出来（不在「过程」标签、没有 subagent、会话还在加载）时为 `null`。`rows` 是画出来的行，`[{ id, state, rect }]`，运行中的在前，已完成的在「已完成 N 个」展开后才列出（`state` 取值同 `subagents[].state`；点一行会在时间线里定位到那个 subagent）。`fold_rect` 是「已完成 N 个」折叠行，没有已完成的 subagent 时为 `null` |
 | `config` | 对象或 `null` | M5a「配置」标签的只读摘要，只有当前标签是 `config` 时才非 `null`，见下 |
 
 「配置」标签（`inspector.config`）不会导出 MCP 命令、URL、token 或环境变量值：
@@ -444,6 +447,9 @@ Gilvt.app 从临时位置运行时，所有窗口的 pane 区域上方都有这�
 | `file` | rect 或 `null` | 行里带下划线的文件名（`⌘` 点击打开 Quick Look）；被截断看不到时为 `null` |
 | `copy` | rect 或 `null` | 展开的详情右上角的「复制」 |
 | `started` | 字符串或 `null` | `title` / `history_turn`：该轮的开始时刻，与画出的一致（标题为 `14:30:12`，历史轮次为 `14:30`，不是今天的为 `昨天 14:30` / `9 月 21 日 14:30`）；其他项或开始时间未知时为 `null`。`label` 里也含这一段 |
+| `result_rect` | rect 或 `null` | `subagent` 项展开后的结果块（Markdown）；未展开、或没有结果时为 `null` |
+| `more_rect` | rect 或 `null` | 展开的 `subagent` 项里，长结果折起来后的「展开全部」；没折叠时为 `null` |
+| `files` | 数组 | 展开的 `subagent` 项里「改过的文件」，先改的在前：`[{ "path", "rect" }]`（点击 Quick Look）；其他项、未展开、或没改过文件时为 `[]` |
 
 「产物」标签（`inspector.artifacts`）。选中、展开等状态只在它属于当前会话时才报（切到另一个会话后恢复为默认）。
 

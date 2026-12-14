@@ -91,14 +91,59 @@ pub fn editor_compare(compare: Option<&Compare>, pane: PaneId, rect: &dyn Fn(Rec
 /// The status names of the snapshot (one per `Status` variant).
 pub fn status_name(status: &Status) -> &'static str {
     match status {
-        // Task 7 gives `Waiting` its own name.
-        Status::Thinking | Status::Waiting { .. } => "thinking",
+        Status::Thinking => "thinking",
+        Status::Waiting { .. } => "waiting",
         Status::Tool { .. } => "running_tool",
         Status::NeedsApproval { .. } => "awaiting_approval",
         Status::Asking { .. } => "awaiting_answer",
         Status::Idle => "idle",
         Status::Error { .. } => "errored",
         Status::Ended => "ended",
+    }
+}
+
+/// A subagent's state name.
+pub fn subagent_state(state: gilvt_agent::SubagentState) -> &'static str {
+    use gilvt_agent::SubagentState as S;
+    match state {
+        S::Running => "running",
+        S::Done => "done",
+        S::Failed => "failed",
+        S::Interrupted => "interrupted",
+        S::Lost => "lost",
+    }
+}
+
+/// A subagent as `sidebar.rows[].subagents[]` lists it at `now`.
+pub fn subagent(s: &gilvt_agent::Subagent, now: std::time::SystemTime) -> super::Subagent {
+    let end = if s.state == gilvt_agent::SubagentState::Running { Some(now) } else { s.ended };
+    super::Subagent {
+        id: s.id.clone(),
+        name: s.name.clone(),
+        agent_type: s.agent_type.clone(),
+        background: s.background,
+        state: subagent_state(s.state),
+        current_step: s.current_step.clone(),
+        steps: s.steps,
+        elapsed_ms: s.started.zip(end).map(|(a, b)| b.duration_since(a).unwrap_or_default().as_millis() as u64),
+        files: s.files.iter().map(|f| f.display().to_string()).collect(),
+    }
+}
+
+/// The summary as the latest frame drew it: running rows first, the finished ones while the fold is open
+/// (`SubagentSummaryRow(n)` counts the drawn rows).
+pub fn subagent_summary(m: &crate::inspector::subagents_model::SummaryModel, rect: &dyn Fn(RectId) -> Option<Rect4>) -> super::SubagentSummary {
+    let finished = if m.finished_expanded { &m.finished[..] } else { &[] };
+    super::SubagentSummary {
+        rect: rect(RectId::SubagentSummary),
+        rows: m
+            .running
+            .iter()
+            .chain(finished)
+            .enumerate()
+            .map(|(ix, r)| super::SubagentSummaryRow { id: r.id.clone(), state: subagent_state(r.state), rect: rect(RectId::SubagentSummaryRow(ix)) })
+            .collect(),
+        fold_rect: if m.finished.is_empty() { None } else { rect(RectId::SubagentSummaryFold) },
     }
 }
 
@@ -219,7 +264,8 @@ pub fn close_confirm(action: &'static str, items: &[SessionSummary], dirty: &[(c
 
 /// The sidebar part of a window: `model` is None while the sidebar is hidden; `renaming` the session whose
 /// row shows the rename field; `session` looks up a row's registry session; `rect` the rects recorded in
-/// the latest frame; `trash` the sessions of the confirm bar, when it shows; `git` a session's git facts.
+/// the latest frame; `trash` the sessions of the confirm bar, when it shows; `git` a session's git facts; `subagents` a session's subagents.
+#[allow(clippy::too_many_arguments)]
 pub fn sidebar<'a>(
     model: Option<&Model>,
     grouping: Grouping,
@@ -228,6 +274,7 @@ pub fn sidebar<'a>(
     rect: &dyn Fn(RectId) -> Option<Rect4>,
     trash: Option<&[SessionKey]>,
     git: &dyn Fn(&SessionKey) -> Option<GitInfo>,
+    subagents: &dyn Fn(&SessionKey) -> Vec<super::Subagent>,
 ) -> Sidebar {
     let group_by = match grouping {
         Grouping::Project => "project",
@@ -294,6 +341,8 @@ pub fn sidebar<'a>(
                 git: if r.git.is_empty() { None } else { key.and_then(|k| git(k)).map(|g| git_state(&r.git, &g)) },
                 summary: r.summary.clone(),
                 host: key.map(|k| k.2.id_str().to_string()),
+                running_subagents: key.and_then(session).map_or(0, |s| s.subagents_running),
+                subagents: key.map(subagents).unwrap_or_default(),
             }
         })
         .collect();

@@ -5,7 +5,7 @@
 use gilvt_agent::ItemStatus;
 
 use super::rects::{Rect4, RectId};
-use super::{Chip, LineCounts, TimelineRow};
+use super::{Chip, LineCounts, SubagentFile, TimelineRow};
 use crate::inspector::timeline_model::{summary, Entry, Filter, RowKind};
 
 /// A tool call's state name.
@@ -51,6 +51,9 @@ fn plain(kind: &'static str, label: String, history: bool, rect: Option<Rect4>) 
         file: None,
         copy: None,
         started: None,
+        result_rect: None,
+        more_rect: None,
+        files: Vec::new(),
     }
 }
 
@@ -87,6 +90,16 @@ pub fn rows(entries: &[Entry], rect: &dyn Fn(RectId) -> Option<Rect4>) -> Vec<Ti
                             toggle: rect(RectId::TimelineToggle(ix)),
                             file: rect(RectId::TimelineFile(ix)),
                             copy: rect(RectId::TimelineCopy(ix)),
+                            // Only an open subagent draws a body; a closed one records no such rects.
+                            result_rect: t.sub.as_ref().filter(|s| s.open && s.result.is_some()).and_then(|_| rect(RectId::TimelineSubResult(ix))),
+                            more_rect: t.sub.as_ref().filter(|s| s.open && s.collapsed).and_then(|_| rect(RectId::TimelineSubMore(ix))),
+                            files: t.sub.as_ref().filter(|s| s.open).map_or_else(Vec::new, |s| {
+                                s.files
+                                    .iter()
+                                    .enumerate()
+                                    .map(|(n, p)| SubagentFile { path: p.display().to_string(), rect: rect(RectId::TimelineSubFile(ix, n)) })
+                                    .collect()
+                            }),
                             ..base(if t.subagent { "subagent" } else { "tool" }, summary(t).text)
                         },
                         RowKind::Thinking { secs, text, .. } => {
@@ -183,6 +196,45 @@ mod tests {
         let edit = got.iter().find(|r| r.label.starts_with("Update")).unwrap();
         assert_eq!((edit.label.as_str(), edit.lines, edit.anchored, edit.status), ("Update README.md +2 −1", Some(LineCounts { added: 2, removed: 1 }), true, Some("ok")));
         assert!(got.iter().any(|r| r.kind == "thinking" && r.label == "思考 · 4s" && !r.expanded));
+    }
+
+    #[test]
+    fn an_open_subagent_exports_its_result_and_file_rects() {
+        use gilvt_agent::SubagentInfo;
+        let mut t = tool("t1", "Task", "explore", ItemStatus::Ok);
+        t.subagent = Some(SubagentInfo {
+            agent_id: "a1".into(),
+            result: Some("done".into()),
+            full_result: Some((1..=25).map(|n| format!("line {n}")).collect::<Vec<_>>().join("\n")),
+            done: true,
+            ..Default::default()
+        });
+        let mut edit = tool("e1", "Edit", "a.rs", ItemStatus::Ok);
+        edit.detail.input.push(("file_path".into(), "/r/a.rs".into()));
+        t.children.push(Item::Tool(edit));
+        let turns = vec![turn(1, vec![Item::Tool(t.clone())])];
+        let rects: HashMap<RectId, Rect4> = [
+            (RectId::TimelineSubResult(2), [900.0, 230.0, 300.0, 90.0]),
+            (RectId::TimelineSubMore(2), [900.0, 322.0, 60.0, 14.0]),
+            (RectId::TimelineSubFile(2, 0), [900.0, 340.0, 300.0, 14.0]),
+        ]
+        .into();
+        let rect = |id: RectId| rects.get(&id).copied();
+        let mut open = Expanded::default();
+        // Closed: no body is drawn, so the rects are not reported even if a stale one exists.
+        let entries = RowCache::default().entries(&turns, Filter::All, &open, 0);
+        let closed = rows(&entries, &rect);
+        let row = &closed[1];
+        assert_eq!((row.kind, row.result_rect, row.more_rect, row.files.len()), ("subagent", None, None, 0));
+        open.rows.insert("t1".into());
+        let entries = RowCache::default().entries(&turns, Filter::All, &open, 0);
+        let row = &rows(&entries, &rect)[1];
+        assert_eq!(row.result_rect, Some([900.0, 230.0, 300.0, 90.0]));
+        assert_eq!(row.more_rect, Some([900.0, 322.0, 60.0, 14.0]), "a long result is folded");
+        assert_eq!(row.files, [SubagentFile { path: "/r/a.rs".into(), rect: Some([900.0, 340.0, 300.0, 14.0]) }]);
+        open.rows.insert("full:t1".into());
+        let entries = RowCache::default().entries(&turns, Filter::All, &open, 0);
+        assert_eq!(rows(&entries, &rect)[1].more_rect, None, "unfolded: no 「展开全部」");
     }
 
     #[test]

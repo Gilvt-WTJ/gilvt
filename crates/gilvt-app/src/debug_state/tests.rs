@@ -55,6 +55,18 @@ fn window() -> WindowState {
                 }),
                 summary: Some("接口改完了。".into()),
                 host: Some("local".into()),
+                running_subagents: 1,
+                subagents: vec![Subagent {
+                    id: "toolu_1".into(),
+                    name: "查找调用点".into(),
+                    agent_type: Some("Explore".into()),
+                    background: true,
+                    state: "running",
+                    current_step: Some("Grep(fn transition)".into()),
+                    steps: 14,
+                    elapsed_ms: Some(72_000),
+                    files: vec!["/r/a.rs".into()],
+                }],
             }],
             trash_confirm: Some(TrashConfirm {
                 sessions: vec!["claude:0ld".into()],
@@ -153,6 +165,11 @@ fn window() -> WindowState {
             config: None,
             source: Some("local"),
             loading: false,
+            subagent_summary: Some(SubagentSummary {
+                rect: Some([1000.0, 100.0, 330.0, 60.0]),
+                rows: vec![SubagentSummaryRow { id: "toolu_1".into(), state: "running", rect: Some([1004.0, 120.0, 320.0, 16.0]) }],
+                fold_rect: None,
+            }),
             rows: vec![TimelineRow {
                 kind: "tool",
                 label: "Update README.md +2 −1".into(),
@@ -168,6 +185,9 @@ fn window() -> WindowState {
                 file: Some([1060.0, 202.0, 60.0, 15.0]),
                 copy: None,
                 started: None,
+                result_rect: Some([1000.0, 260.0, 330.0, 80.0]),
+                more_rect: None,
+                files: vec![SubagentFile { path: "/r/a.rs".into(), rect: Some([1000.0, 345.0, 330.0, 14.0]) }],
             }],
         },
         error_banner: None,
@@ -251,6 +271,21 @@ fn window_json_shape() {
         "preview": null,
         "preview_rect": null
     }]);
+    let subagents = json!([{
+        "id": "toolu_1", "name": "查找调用点", "agent_type": "Explore", "background": true, "state": "running",
+        "current_step": "Grep(fn transition)", "steps": 14, "elapsed_ms": 72000, "files": ["/r/a.rs"]
+    }]);
+    let tl_rows = json!([{
+                "kind": "tool", "label": "Update README.md +2 −1", "status": "ok", "anchored": true, "expanded": false,
+                "lines": {"added": 2, "removed": 1}, "nested": false, "history": false, "error": [],
+                "rect": [1000.0, 200.0, 330.0, 20.0], "toggle": null, "file": [1060.0, 202.0, 60.0, 15.0], "copy": null, "started": null,
+                "result_rect": [1000.0, 260.0, 330.0, 80.0], "more_rect": null, "files": [{"path": "/r/a.rs", "rect": [1000.0, 345.0, 330.0, 14.0]}]
+    }]);
+    let summary = json!({
+        "rect": [1000.0, 100.0, 330.0, 60.0],
+        "rows": [{"id": "toolu_1", "state": "running", "rect": [1004.0, 120.0, 320.0, 16.0]}],
+        "fold_rect": null
+    });
     let mut state = top_level(1, false, None, 0);
     state.windows.push(window());
     let Response::DebugState { state } = to_response(&state) else { panic!("not a state") };
@@ -269,7 +304,7 @@ fn window_json_shape() {
                     "line": "gilvt-lab · ⎇ main ●2 ↑1↓0", "branch": "main", "detached": null, "dirty": 2, "ahead": 1, "behind": 0,
                     "linked_worktree": true, "repo_root": "/r/gilvt-lab", "repo": "gilvt"
                 },
-                "summary": "接口改完了。", "host": "local"
+                "summary": "接口改完了。", "host": "local", "running_subagents": 1, "subagents": subagents
             }],
             "trash_confirm": {"sessions": ["claude:0ld"], "buttons": [{"label": "取消", "rect": null}, {"label": "移到废纸篓", "rect": [150.0, 760.0, 80.0, 20.0]}]},
             "terminals": 0, "header": "会话 · 1 · 终端 0", "tooltip": null,
@@ -315,11 +350,8 @@ fn window_json_shape() {
             "artifacts": null,
             "config": null,
             "source": "local", "loading": false,
-            "rows": [{
-                "kind": "tool", "label": "Update README.md +2 −1", "status": "ok", "anchored": true, "expanded": false,
-                "lines": {"added": 2, "removed": 1}, "nested": false, "history": false, "error": [],
-                "rect": [1000.0, 200.0, 330.0, 20.0], "toggle": null, "file": [1060.0, 202.0, 60.0, 15.0], "copy": null, "started": null
-            }]
+            "subagent_summary": summary,
+            "rows": tl_rows
         },
         "error_banner": null,
         "install_banner": null,

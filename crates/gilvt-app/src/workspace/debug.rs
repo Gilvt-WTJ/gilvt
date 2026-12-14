@@ -64,7 +64,10 @@ impl Workspace {
         let model = (!self.sidebar.hidden).then(|| crate::sidebar::view::model_for(self, me, cx));
         let trash: Option<Vec<SessionKey>> =
             self.ended_confirm.as_ref().map(|c| c.entries.iter().map(|e| gilvt_agent::local_key(e.agent, e.session_id.clone())).collect());
-        let mut sidebar = map::sidebar(model.as_ref(), self.sidebar.grouping, self.renaming_key(), &|k| registry.get(k), &rect, trash.as_deref(), &|k| registry.get(k).and_then(|s| agents.git(s)).cloned());
+        let mut sidebar = map::sidebar(model.as_ref(), self.sidebar.grouping, self.renaming_key(), &|k| registry.get(k), &rect, trash.as_deref(), &|k| registry.get(k).and_then(|s| agents.git(s)).cloned(), &|k| {
+            let now = std::time::SystemTime::now();
+            agents.subagents(k).iter().map(|s| map::subagent(s, now)).collect()
+        });
         // The entry's number is the one the sidebar drew in its latest frame.
         sidebar.review_entry = sidebar.visible.then(|| ds::ReviewEntry {
             count: cx.try_global::<crate::session_center::pending::PendingCache>().map_or(0, |cache| cache.last()),
@@ -397,6 +400,7 @@ impl Workspace {
             config: None,
             source: None,
             loading: false,
+            subagent_summary: None,
         };
         if self.inspector.hidden {
             return hidden;
@@ -425,6 +429,7 @@ impl Workspace {
             config: self.debug_config(session, rect),
             source: session.map(|s| if s.key.2.is_remote() { "remote" } else { "local" }),
             loading: session.is_some_and(|s| agents.transcript_loading(&s.key)),
+            subagent_summary: self.inspector.subagents.drawn.as_ref().map(|m| map::subagent_summary(m, rect)),
             ..hidden
         }
     }
