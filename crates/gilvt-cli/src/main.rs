@@ -3,6 +3,7 @@
 //! state for tests (see `debug/mod.rs`). `gilvt mcp` is the 监控官's read-only MCP server (see `mcp.rs`).
 
 mod args;
+mod board;
 mod debug;
 mod hook;
 mod integrate;
@@ -113,6 +114,9 @@ fn main() -> ExitCode {
     }
     if argv.first().is_some_and(|a| a == "mcp") {
         return mcp::run(&argv[1..]);
+    }
+    if argv.first().is_some_and(|a| a == "board") {
+        return board::run(&argv[1..]);
     }
     if argv.first().is_some_and(|a| a == "ssh") {
         return ssh::run(&argv[1..]);

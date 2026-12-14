@@ -1,5 +1,5 @@
 use crate::ops_tests::{add_change, add_task, new_board, proj};
-use crate::{export_markdown, list_json, list_text, show_text, summary, Op, SessionRef, Status};
+use crate::{applied_text, export_markdown, list_json, list_text, show_text, summary, Op, SessionRef, Status};
 
 fn set(b: &mut crate::Board, id: i64, status: Status) {
     b.apply(&Op::SetStatus { id, status, note: None }, None, 10).unwrap();
@@ -140,4 +140,25 @@ fn show_text_has_context_notes_and_history() {
     assert!(text.contains("结论: 搞定\n"));
     assert!(text.contains(&format!("  {at} done claude abc 搞定\n")));
     assert!(text.contains("会话:\n  claude abc done\n"));
+}
+
+fn text_of(b: &mut crate::Board, op: Op) -> String {
+    let applied = b.apply(&op, None, 20).unwrap();
+    applied_text(b, &op, &applied)
+}
+
+#[test]
+fn applied_text_messages() {
+    let (_d, mut b) = new_board();
+    let task = text_of(&mut b, Op::Add { project_dir: proj(), title: "项目看板".into(), parent: None, task: true, note: None });
+    assert_eq!(task, "已添加任务 #1 项目看板");
+    let many = text_of(&mut b, Op::AddMany { project_dir: proj(), parent: Some(1), titles: vec!["a".into(), "b".into(), "c".into()] });
+    assert_eq!(many, "已添加 #2 #3 #4 到 #1 项目看板");
+    let one = text_of(&mut b, Op::Add { project_dir: proj(), title: "x".into(), parent: Some(1), task: false, note: None });
+    assert_eq!(one, "已添加 #5 x 到 #1 项目看板");
+    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Doing, note: None }), "#2 a → 进行中");
+    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Done, note: Some("ok".into()) }), "#2 a → 完成");
+    assert_eq!(text_of(&mut b, Op::Rename { id: 3, title: "bb".into() }), "#3 已改名为 bb");
+    assert_eq!(text_of(&mut b, Op::Note { id: 3, text: "n".into() }), "已备注 #3 bb");
+    assert_eq!(text_of(&mut b, Op::Delete { id: 5 }), "已删除 #5");
 }

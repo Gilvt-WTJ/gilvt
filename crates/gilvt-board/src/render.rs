@@ -2,7 +2,7 @@
 
 use crate::query::{task_status, CardDetail, CardView, EventView, ProjectView, Snapshot, TaskView};
 use crate::timefmt::local_iso_minute;
-use crate::{Board, BoardError, CardId, Status};
+use crate::{Applied, Board, BoardError, CardId, Op, Status};
 use std::collections::HashMap;
 use serde_json::{json, Value};
 use std::path::Path;
@@ -266,4 +266,40 @@ pub fn export_markdown(board: &Board, project: Option<&Path>) -> Result<String, 
         return Ok(String::new());
     }
     Ok(out.join("\n") + "\n")
+}
+
+/// The one-line success message of an applied `op`, shared by the CLI and the app so both print the same text.
+/// `board` is read after the write, so a deleted card can only be named by its id.
+pub fn applied_text(board: &Board, op: &Op, applied: &Applied) -> String {
+    let title = |id: CardId| board.card_detail(id).map(|d| d.card.title).unwrap_or_default();
+    let ids = |ids: &[CardId]| ids.iter().map(|i| format!("#{i}")).collect::<Vec<_>>().join(" ");
+    let first = applied.ids.first().copied().unwrap_or_default();
+    match op {
+        Op::Add { parent, task, .. } => {
+            let what = if *task { "已添加任务" } else { "已添加" };
+            let mut out = format!("{what} #{first} {}", title(first));
+            if let Some(p) = parent {
+                out.push_str(&format!(" 到 #{p} {}", title(*p)));
+            }
+            out
+        }
+        Op::AddMany { parent, .. } => {
+            let mut out = format!("已添加 {}", ids(&applied.ids));
+            if let Some(p) = parent {
+                out.push_str(&format!(" 到 #{p} {}", title(*p)));
+            }
+            out
+        }
+        Op::SetStatus { status, .. } => format!("#{first} {} → {}", title(first), tag(*status)),
+        Op::Note { .. } => format!("已备注 #{first} {}", title(first)),
+        Op::SetNotes { .. } => format!("已更新 #{first} {} 的备注", title(first)),
+        Op::Rename { .. } => format!("#{first} 已改名为 {}", title(first)),
+        Op::Move { parent, .. } => match parent {
+            Some(p) => format!("已移动 #{first} {} 到 #{p} {}", title(first), title(*p)),
+            None => format!("已移动 #{first} {}", title(first)),
+        },
+        Op::Delete { .. } => format!("已删除 #{first}"),
+        Op::Link { .. } => format!("已关联 #{first} {}", title(first)),
+        Op::RenameProject { name, .. } => format!("项目已改名为 {}", name.trim()),
+    }
 }

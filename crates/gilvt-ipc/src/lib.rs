@@ -100,6 +100,9 @@ pub enum Request {
     RemoteLinked { link: String, hostname: Option<String>, bridge: Option<BridgeSpec>, note: Option<String> },
     /// `gilvt ssh` gave up before exec (auth failed etc.).
     RemoteEnd { link: String },
+    /// A project-board write from `gilvt board` (`op` is a `gilvt_board::Op` as JSON). Answered by the app with
+    /// `Response::Tool`: the one-line result, or the error text with `is_error`.
+    Board { pane: Option<u64>, cwd: PathBuf, op: serde_json::Value },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -771,6 +774,14 @@ mod tests {
         let p = socket_path_for(1234);
         assert!(p.ends_with("1234.sock"));
         assert!(p.parent().unwrap().file_name().unwrap().to_str().unwrap().starts_with("gilvt-"));
+    }
+
+    #[test]
+    fn board_request_round_trips() {
+        let req = Request::Board { pane: Some(3), cwd: "/p".into(), op: serde_json::json!({"op": "delete", "id": 4}) };
+        let line = serde_json::to_string(&req).unwrap();
+        assert_eq!(line, r#"{"type":"board","pane":3,"cwd":"/p","op":{"id":4,"op":"delete"}}"#);
+        assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), req);
     }
 
     #[test]
