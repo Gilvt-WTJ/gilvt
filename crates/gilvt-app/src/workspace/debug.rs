@@ -268,6 +268,7 @@ impl Workspace {
             }
             Some(PaneView::Editor(_)) => ("editor", None, serde_json::Value::Null, Vec::new(), None),
             Some(PaneView::Monitor(_)) => ("monitor", None, serde_json::Value::Null, Vec::new(), None),
+            Some(PaneView::Board(_)) => ("board", None, serde_json::Value::Null, Vec::new(), None),
             Some(PaneView::Preview(_)) | None => ("preview", None, serde_json::Value::Null, Vec::new(), None),
         };
         // The buttons have rects only while the inspector shows this pane's hint.

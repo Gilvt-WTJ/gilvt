@@ -18,7 +18,13 @@ impl Workspace {
         let mut active = 0;
         let mut tabs = Vec::new();
         let (mut monitor, mut monitor_active) = (false, false);
+        let (mut board, mut board_active) = (false, false);
         for (i, tab) in self.tabs.iter().enumerate() {
+            if tab.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Board(_)))) {
+                board = true;
+                board_active |= i == self.active;
+                continue;
+            }
             let only_monitor = tab.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Monitor(_))));
             if only_monitor {
                 monitor = true;
@@ -37,7 +43,7 @@ impl Workspace {
             tabs.push(TabSnap { tree, focused });
         }
         let r = to_rect(window.bounds());
-        WindowSnap { frame: Some(FrameSnap { x: r.x, y: r.y, w: r.w, h: r.h }), active_tab: active, tabs, monitor, monitor_active }
+        WindowSnap { frame: Some(FrameSnap { x: r.x, y: r.y, w: r.w, h: r.h }), active_tab: active, tabs, monitor, monitor_active, board, board_active }
     }
 
     /// A window rebuilt from `snap`: every terminal restarts in its saved cwd under its saved pane id (a missing
@@ -79,6 +85,9 @@ impl Workspace {
         if ws.tabs.is_empty() {
             ws.open_tab(home, window, cx);
         }
+        if snap.board {
+            ws.insert_board_tab(None, window, cx); // inserts at 0
+        }
         if snap.monitor {
             ws.open_monitor(window, cx); // inserts at 0 and activates it
         }
@@ -96,12 +105,15 @@ impl Workspace {
 }
 
 /// Which tab is active after a restore: `snap.active_tab` indexes the saved terminal tabs, and a restored monitor
-/// tab sits in front of them (index 0), shifting them by one.
+/// tab (index 0) and board tab (after the monitor) sit in front of them, shifting them.
 fn restored_active(snap: &WindowSnap, tabs_len: usize) -> usize {
     if snap.monitor && snap.monitor_active {
         return 0;
     }
-    (snap.active_tab + usize::from(snap.monitor)).min(tabs_len.saturating_sub(1))
+    if snap.board && snap.board_active {
+        return usize::from(snap.monitor);
+    }
+    (snap.active_tab + usize::from(snap.monitor) + usize::from(snap.board)).min(tabs_len.saturating_sub(1))
 }
 
 #[cfg(test)]
@@ -109,7 +121,7 @@ mod tests {
     use super::*;
 
     fn snap(active_tab: usize, monitor: bool, monitor_active: bool) -> WindowSnap {
-        WindowSnap { frame: None, active_tab, tabs: vec![], monitor, monitor_active }
+        WindowSnap { frame: None, active_tab, tabs: vec![], monitor, monitor_active, board: false, board_active: false }
     }
 
     #[test]
@@ -120,5 +132,14 @@ mod tests {
         assert_eq!(restored_active(&snap(2, true, true), 4), 0, "monitor was active");
         assert_eq!(restored_active(&snap(9, true, false), 3), 2, "clamped");
         assert_eq!(restored_active(&snap(9, false, false), 3), 2, "clamped");
+    }
+
+    #[test]
+    fn the_board_tab_sits_after_the_monitor() {
+        let with_board = |active_tab, monitor, board_active| WindowSnap { board: true, board_active, ..snap(active_tab, monitor, false) };
+        assert_eq!(restored_active(&with_board(1, false, false), 4), 2, "board in front: +1");
+        assert_eq!(restored_active(&with_board(1, true, false), 5), 3, "monitor and board: +2");
+        assert_eq!(restored_active(&with_board(1, true, true), 5), 1, "board was active, after the monitor");
+        assert_eq!(restored_active(&with_board(1, false, true), 4), 0, "board alone in front");
     }
 }

@@ -126,7 +126,7 @@ impl Workspace {
             .iter()
             .filter_map(|(id, p)| match p {
                 PaneView::Terminal(t) => Some((*id, t.read(cx).session.foreground_pid())),
-                PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) => None,
+                PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) | PaneView::Board(_) => None,
             })
             .collect()
     }
@@ -208,7 +208,7 @@ pub fn terminal_dirs(cx: &App) -> Vec<PathBuf> {
 pub fn absolute_cursor_line(pane: PaneId, cx: &App) -> Option<u64> {
     workspaces(cx).into_iter().find_map(|w| match w.read(cx).ok()?.panes.get(&pane)? {
         PaneView::Terminal(t) => Some(t.read(cx).session.absolute_cursor_line()),
-        PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) => Some(None),
+        PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) | PaneView::Board(_) => Some(None),
     })?
 }
 
@@ -216,7 +216,7 @@ pub fn absolute_cursor_line(pane: PaneId, cx: &App) -> Option<u64> {
 pub fn running_command(pane: PaneId, cx: &App) -> Option<String> {
     workspaces(cx).into_iter().find_map(|w| match w.read(cx).ok()?.panes.get(&pane)? {
         PaneView::Terminal(t) => Some(t.read(cx).commands().running().and_then(|b| b.command.clone())),
-        PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) => Some(None),
+        PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) | PaneView::Board(_) => Some(None),
     })?
 }
 

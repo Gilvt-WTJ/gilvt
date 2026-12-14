@@ -66,6 +66,7 @@ actions!(
         ResumeBelow,
         NewAgent,
         OpenMonitor,
+        OpenBoard,
         ToggleCommandBar,
         NewAgentClaude,
         NewAgentCodex,
@@ -172,6 +173,8 @@ pub fn bindings() -> Vec<KeyBinding> {
         KeyBinding::new("cmd-v", Paste, sessions),
         KeyBinding::new("cmd-shift-n", NewAgent, None),
         KeyBinding::new("cmd-shift-o", OpenMonitor, None),
+        // The board tab (one across all windows): opens it, or goes to the window that has it.
+        KeyBinding::new("cmd-shift-b", OpenBoard, None),
         // The 监控官's bottom command bar (S2 §6.4): global, so a terminal or an agent's TUI never sees the chord.
         KeyBinding::new("cmd-shift-m", ToggleCommandBar, None),
         // In the 新建 Agent panel ⌘1 / ⌘2 pick the Agent (not a tab) and ⌘⇧↩ runs below (not Zoom Pane).
@@ -251,6 +254,7 @@ pub fn menus(language: Language) -> Vec<Menu> {
             items: vec![
                 MenuItem::action("Zoom Pane", ZoomPane),
                 MenuItem::action(t("移到新标签 / 移回原标签", "Move Pane to New Tab / Back"), MovePaneToTab),
+                MenuItem::action(t("看板", "Board"), OpenBoard),
                 MenuItem::separator(),
                 MenuItem::action("Bigger", IncreaseFontSize),
                 MenuItem::action("Smaller", DecreaseFontSize),

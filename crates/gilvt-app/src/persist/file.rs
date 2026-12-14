@@ -116,6 +116,8 @@ mod tests {
                 active_tab: 0,
                 monitor: false,
                 monitor_active: false,
+                board: false,
+                board_active: false,
                 tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: PaneSnap { pane_id: 1, cwd: Some("/w".into()), agent: None } }, focused: 1 }],
             }],
         }

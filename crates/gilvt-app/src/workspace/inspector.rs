@@ -60,6 +60,7 @@ impl Workspace {
             Some(PaneView::Preview(_)) => Plain::Preview,
             Some(PaneView::Editor(_)) => Plain::Editor,
             Some(PaneView::Monitor(_)) => Plain::Monitor,
+            Some(PaneView::Board(_)) => Plain::Board,
             _ => Plain::Shell,
         }
     }

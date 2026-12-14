@@ -1,21 +1,27 @@
 //! The project board (spec 2026-12-14 §4.4, §5): one `BoardState` global holding the open board and its latest
 //! snapshot, shared by the board UI and `gilvt board` writes arriving over IPC.
 
+pub mod line_model;
+#[cfg(test)]
+mod line_model_tests;
 pub mod requests;
+pub mod view;
 
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::Duration;
 
-use gilvt_board::{Access, Applied, Board, BoardError, Op, Opened, SessionRef, Snapshot};
-use gpui::{App, Global};
+use gilvt_board::{Access, Applied, Board, BoardError, CardId, Op, Opened, ProjectId, SessionRef, Snapshot};
+use gpui::{div, prelude::*, px, App, Context, Entity, FocusHandle, Global, Pixels, Point, ScrollHandle, Subscription, Window};
+
+use crate::sidebar::rename::RenameField;
 
 use crate::agents::Agents;
 
 /// How often other writers (the CLI without a running app, another gilvt) are noticed.
 const POLL: Duration = Duration::from_secs(1);
 
-// `access`, `notice` and `apply` are read by the board UI (later tasks).
-#[allow(dead_code)]
 pub struct BoardState {
     pub snapshot: Rc<Snapshot>,
     pub access: Access,
@@ -108,7 +114,6 @@ pub fn session_for_pane(pane: Option<u64>, cx: &App) -> Option<SessionRef> {
     Some(SessionRef { agent: s.agent().name().to_string(), session_id: s.session_id().to_string() })
 }
 
-#[allow(dead_code)]
 /// Applies `op` (from the board UI), then refreshes the snapshot and redraws.
 pub fn apply(op: Op, pane: Option<u64>, cx: &mut App) -> Result<Applied, BoardError> {
     let by = session_for_pane(pane, cx);
@@ -116,6 +121,119 @@ pub fn apply(op: Op, pane: Option<u64>, cx: &mut App) -> Result<Applied, BoardEr
     let applied = board.apply(&op, by.as_ref(), now())?;
     refresh(cx);
     Ok(applied)
+}
+
+/// A line on the map: its project and task (None = 未分组).
+pub type LineKey = (ProjectId, Option<CardId>);
+
+/// The 「◈ 看板」 tab's pane: keyboard focus, view state and the scroll positions of its lines. Drawn by the
+/// `Workspace` (`view::render`).
+#[derive(Clone)]
+pub struct BoardPane {
+    pub focus: FocusHandle,
+    pub ui: BoardUi,
+    /// The map's vertical scroll.
+    pub scroll: ScrollHandle,
+    /// Each line's horizontal scroll.
+    pub line_scrolls: Rc<RefCell<HashMap<LineKey, ScrollHandle>>>,
+    /// The doing station each line was last scrolled to (so it scrolls once per station, not every frame).
+    pub scrolled_to: Rc<RefCell<HashMap<LineKey, CardId>>>,
+    /// The inline field being typed in (add a station / task, rename), with its event subscription.
+    pub field: Option<(Editing, Entity<RenameField>, Rc<Subscription>)>,
+}
+
+impl BoardPane {
+    pub fn new(filter: Option<ProjectId>, cx: &mut App) -> Self {
+        BoardPane {
+            focus: cx.focus_handle(),
+            ui: BoardUi { filter, ..BoardUi::default() },
+            scroll: ScrollHandle::new(),
+            line_scrolls: Rc::default(),
+            scrolled_to: Rc::default(),
+            field: None,
+        }
+    }
+
+    pub fn line_scroll(&self, key: LineKey) -> ScrollHandle {
+        self.line_scrolls.borrow_mut().entry(key).or_default().clone()
+    }
+}
+
+/// The tab's view state (kept in its pane, not saved).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct BoardUi {
+    /// The project chip that is on; None = 全部.
+    pub filter: Option<ProjectId>,
+    pub selected: Option<CardId>,
+    pub show_dropped: bool,
+    /// The station being dragged over the map.
+    pub drag: Option<DragState>,
+    pub menu: Option<BoardMenu>,
+    /// 删除 asked for this card: the confirm bar shows.
+    pub confirm_delete: Option<(CardId, String)>,
+    /// The last edit the board refused (shown above the map until the next edit).
+    pub error: Option<String>,
+}
+
+/// What a station drags: its card and title (for the chip under the pointer).
+#[derive(Clone, Debug, PartialEq)]
+pub struct DragState {
+    pub card: CardId,
+    pub title: String,
+}
+
+impl Render for DragState {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = crate::theme::current(cx);
+        let (ui, h) = (&theme.ui, crate::theme::hsla);
+        div()
+            .px_2()
+            .py_1()
+            .rounded_md()
+            .border_1()
+            .border_color(h(ui.accent))
+            .bg(h(ui.raised))
+            .text_color(h(ui.text))
+            .text_size(px(12.))
+            .whitespace_nowrap()
+            .shadow_lg()
+            .child(format!("#{} {}", self.card, self.title))
+    }
+}
+
+/// The right-click menu: on a station, or on a project's heading.
+#[derive(Clone, Debug, PartialEq)]
+pub enum BoardMenu {
+    Station { id: CardId, at: Point<Pixels> },
+    Project { id: ProjectId, at: Point<Pixels> },
+}
+
+/// What the inline field does on ⏎.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Editing {
+    /// 「＋」 at the end of a line: a new station on it.
+    AddStation { project: ProjectId, task: Option<CardId> },
+    /// 「＋ 新任务」 at the end of a project.
+    AddTask { project: ProjectId },
+    RenameCard(CardId),
+    RenameProject(ProjectId),
+}
+
+impl Editing {
+    /// The board operation for the typed `text` (None: nothing to do). `project_dir` resolves a project's path.
+    pub fn op(&self, text: &str, project_dir: impl Fn(ProjectId) -> Option<std::path::PathBuf>) -> Option<Op> {
+        let text = text.trim();
+        if text.is_empty() {
+            return None;
+        }
+        let title = text.to_string();
+        Some(match self {
+            Editing::AddStation { project, task } => Op::Add { project_dir: project_dir(*project)?, title, parent: *task, task: false, note: None },
+            Editing::AddTask { project } => Op::Add { project_dir: project_dir(*project)?, title, parent: None, task: true, note: None },
+            Editing::RenameCard(id) => Op::Rename { id: *id, title },
+            Editing::RenameProject(project) => Op::RenameProject { project: *project, name: title },
+        })
+    }
 }
 
 #[cfg(test)]
@@ -129,5 +247,18 @@ mod tests {
         assert_eq!(open_notice(&moved, Access::ReadWrite).as_deref(), Some("看板数据损坏，已移到 board.db.corrupt-1，新建了空看板"));
         assert_eq!(open_notice(&Opened::Existing, Access::ReadOnlyNewer).as_deref(), Some("看板由更新版本的 gilvt 写入"));
         assert_eq!(open_notice(&Opened::Fresh, Access::ReadWrite), None);
+    }
+
+    #[test]
+    fn editing_makes_the_op() {
+        let dir = |p: ProjectId| (p == 1).then(|| PathBuf::from("/p1"));
+        let add = Editing::AddStation { project: 1, task: Some(3) }.op(" 写测试 ", dir).unwrap();
+        assert_eq!(add, Op::Add { project_dir: "/p1".into(), title: "写测试".into(), parent: Some(3), task: false, note: None });
+        let task = Editing::AddTask { project: 1 }.op("新任务", dir).unwrap();
+        assert!(matches!(task, Op::Add { parent: None, task: true, .. }));
+        assert_eq!(Editing::RenameCard(4).op("x", dir), Some(Op::Rename { id: 4, title: "x".into() }));
+        assert_eq!(Editing::RenameProject(1).op("名", dir), Some(Op::RenameProject { project: 1, name: "名".into() }));
+        assert_eq!(Editing::RenameCard(4).op("  ", dir), None, "empty: nothing");
+        assert_eq!(Editing::AddTask { project: 9 }.op("x", dir), None, "the project is gone");
     }
 }

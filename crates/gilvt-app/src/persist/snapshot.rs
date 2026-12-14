@@ -151,6 +151,12 @@ pub struct WindowSnap {
     /// …and it was the active tab (`active_tab` then indexes the saved terminal tabs, not the monitor).
     #[serde(default)]
     pub monitor_active: bool,
+    /// The window had the 「◈ 看板」 tab (one across all windows; restored leftmost, after a monitor tab).
+    #[serde(default)]
+    pub board: bool,
+    /// …and it was the active tab.
+    #[serde(default)]
+    pub board_active: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -213,6 +219,8 @@ mod tests {
                 tabs: vec![TabSnap { tree, focused: 2 }],
                 monitor: false,
                 monitor_active: false,
+                board: false,
+                board_active: false,
             }],
         };
         (t, snap)
@@ -320,6 +328,19 @@ mod tests {
     }
 
     #[test]
+    fn snapshot_board_flags_default_false_for_old_files() {
+        let json = r#"{"version":1,"windows":[{"active_tab":0,"tabs":[{"tree":{"type":"leaf","pane":{"pane_id":1}},"focused":1}],"monitor":true}]}"#;
+        let snap: Snapshot = serde_json::from_str(json).unwrap();
+        assert!(!snap.windows[0].board);
+        assert!(!snap.windows[0].board_active);
+        let mut back = snap.clone();
+        back.windows[0].board = true;
+        back.windows[0].board_active = true;
+        let again: Snapshot = serde_json::from_str(&serde_json::to_string(&back).unwrap()).unwrap();
+        assert_eq!(again, back);
+    }
+
+    #[test]
     fn monitor_flags_round_trip() {
         let (_, mut snap) = two_panes();
         snap.windows[0].monitor = true;
@@ -347,6 +368,8 @@ mod tests {
             tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: pane(77) }, focused: 77 }],
             monitor: false,
             monitor_active: false,
+            board: false,
+            board_active: false,
         });
         assert_eq!(snap.max_pane_id(), 77);
         assert!(snap.validate().is_ok());

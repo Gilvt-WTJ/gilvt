@@ -48,3 +48,21 @@ pub(crate) fn apply_appearance(window: &Window, cx: &gpui::App) {
         let _: () = msg_send![ns_window, setAppearance: appearance];
     }
 }
+
+/// System Settings → Accessibility → Display → Reduce motion is on (animations are then left out). Main
+/// thread only; false in unit tests.
+pub(crate) fn reduce_motion() -> bool {
+    if cfg!(test) {
+        return false;
+    }
+    // SAFETY: `sharedWorkspace` returns the process's NSWorkspace singleton; the property takes no arguments
+    // and returns a BOOL (macOS 10.10+).
+    unsafe {
+        let ws: *mut AnyObject = msg_send![class!(NSWorkspace), sharedWorkspace];
+        if ws.is_null() {
+            return false;
+        }
+        let on: objc2::runtime::Bool = msg_send![ws, accessibilityDisplayShouldReduceMotion];
+        on.as_bool()
+    }
+}

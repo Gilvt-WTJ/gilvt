@@ -45,6 +45,7 @@ pub enum Plain {
     Preview,
     Editor,
     Monitor,
+    Board,
 }
 
 impl Plain {
@@ -65,6 +66,7 @@ impl Plain {
                 "监控官：所有会话的总览",
                 "Monitor: overview of all sessions",
             ),
+            Plain::Board => crate::i18n::text("看板：各项目的任务线路图", "Board: every project's task lines"),
         }
     }
 }

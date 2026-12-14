@@ -64,7 +64,7 @@ impl Workspace {
         let me = window.window_handle();
         let t = workspaces(cx).into_iter().filter(|w| AnyWindowHandle::from(*w) != me).find_map(|w| match w.read(cx).ok()?.panes.get(&a.pane)? {
             PaneView::Terminal(t) => Some(t.clone()),
-            PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) => None,
+            PaneView::Preview(_) | PaneView::Editor(_) | PaneView::Monitor(_) | PaneView::Board(_) => None,
         })?;
         let outcome = t.update(cx, |t, cx| t.jump_to_call(a.line, needles, cx));
         if matches!(outcome, ScrollOutcome::Shown { .. }) {

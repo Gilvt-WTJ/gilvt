@@ -1,0 +1,496 @@
+//! Draws the 「◈ 看板」 tab inside a `Workspace` (spec §7.1, mockup option A): project chips on top, then per project
+//! one horizontal line per task with its stations — filled = done, a larger glowing ring = doing (pulsing unless
+//! Reduce motion is on), hollow and faded = todo.
+//!
+//! Layout: a row of [the map | the detail panel (Task 7)]; the map is a column of chips, bars and sections.
+
+use std::time::Duration;
+
+use gilvt_board::{CardId, Status};
+use gpui::{
+    anchored, deferred, div, point, prelude::*, px, relative, Animation, AnimationExt as _, AnyElement, BoxShadow, Context, DragMoveEvent, FontWeight, Hsla,
+    KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window,
+};
+
+use super::line_model::{self, Line, LineModel, ProjectSection, Station};
+use super::{BoardMenu, BoardPane, BoardState, DragState, Editing, LineKey};
+use crate::pane_tree::PaneId;
+use crate::theme::hsla;
+use crate::workspace::Workspace;
+
+const STATION_W: f32 = 108.;
+const NAME_W: f32 = 170.;
+const PULSE: Duration = Duration::from_millis(1800);
+
+struct Colors {
+    bg: Hsla,
+    text: Hsla,
+    dim: Hsla,
+    faint: Hsla,
+    rule: Hsla,
+    chip: Hsla,
+    chip_on: Hsla,
+    accent: Hsla,
+    raised: Hsla,
+    border: Hsla,
+    hover: Hsla,
+    on_accent: Hsla,
+    danger: Hsla,
+    danger_bg: Hsla,
+    idle_dot: Hsla,
+}
+
+impl Colors {
+    fn new(ui: &gilvt_theme::UiColors) -> Self {
+        Colors {
+            bg: hsla(ui.panel),
+            text: hsla(ui.text),
+            dim: hsla(ui.text_2),
+            faint: hsla(ui.text_3),
+            rule: hsla(ui.border),
+            chip: hsla(ui.fill),
+            chip_on: hsla(ui.selected),
+            accent: hsla(ui.accent),
+            raised: hsla(ui.raised),
+            border: hsla(ui.border_strong),
+            hover: hsla(ui.accent),
+            on_accent: hsla(ui.on_accent),
+            danger: hsla(ui.error.fg),
+            danger_bg: hsla(ui.error.bg),
+            idle_dot: hsla(ui.text_4),
+        }
+    }
+}
+
+/// The theme colors projects rotate through.
+fn accents(ui: &gilvt_theme::UiColors) -> Vec<Hsla> {
+    [ui.accent, ui.purple, ui.done.ring, ui.claude, ui.attention.ring, ui.error.ring].into_iter().map(hsla).collect()
+}
+
+/// This frame's line map for the pane's view state.
+pub fn model(b: &BoardPane, cx: &gpui::App) -> LineModel {
+    let theme = crate::theme::current(cx);
+    let Some(state) = cx.try_global::<BoardState>() else { return LineModel::default() };
+    let live = |r: &gilvt_board::SessionRef| crate::workspace::board_live_dot(r, cx);
+    line_model::build(&state.snapshot, b.ui.filter, b.ui.show_dropped, &live, &accents(&theme.ui))
+}
+
+pub fn render(pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let theme = crate::theme::current(cx);
+    let k = Colors::new(&theme.ui);
+    let model = model(b, cx);
+    let snapshot = cx.global::<BoardState>().snapshot.clone();
+    let notice = cx.global::<BoardState>().notice.clone();
+    let motion = !crate::native::reduce_motion();
+
+    // Chips: 全部, each project (with its color), 显示已放弃.
+    let mut chips = div().flex().flex_wrap().gap(px(6.)).items_center();
+    chips = chips.child(chip("board-chip-all", None, crate::i18n::text("全部项目", "All Projects").into(), model.filter.is_none(), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, None, cx))));
+    for p in &snapshot.projects {
+        let id = p.id;
+        let color = model.projects.iter().find(|s| s.id == id).map(|s| s.color).unwrap_or_else(|| project_color(p, &theme.ui));
+        chips = chips.child(chip(("board-chip", id as usize), Some(color), p.name.clone().into(), model.filter == Some(id), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Some(id), cx))));
+    }
+    chips = chips.child(chip(
+        "board-chip-dropped",
+        None,
+        crate::i18n::text("显示已放弃", "Show Dropped").into(),
+        b.ui.show_dropped,
+        &k,
+        cx.listener(move |ws, _, _, cx| ws.board_toggle_dropped(pane, cx)),
+    ));
+
+    let mut map = div().id(("board-map", pane as usize)).flex_1().min_h_0().overflow_y_scroll().track_scroll(&b.scroll).px_3().pb_3().flex().flex_col().gap_3();
+    if model.projects.is_empty() {
+        map = map.child(div().pt_3().text_color(k.faint).child(crate::i18n::text(
+            "看板还是空的。在项目目录里运行 gilvt board add \"任务名\" --task，或者让 Agent 用 gilvt board 记录计划。",
+            "The board is empty. Run gilvt board add \"Task\" --task in a project directory, or let an agent record its plan with gilvt board.",
+        )));
+    }
+    for section in &model.projects {
+        map = map.child(project_section(pane, b, section, motion, &k, window, cx));
+    }
+
+    let mut main = div().flex_1().min_w_0().h_full().flex().flex_col().gap_2().child(div().px_3().pt_3().child(chips));
+    if let Some(n) = notice {
+        main = main.child(bar(n, &k));
+    }
+    if let Some(e) = &b.ui.error {
+        main = main.child(bar(e.clone(), &k));
+    }
+    if let Some((id, title)) = &b.ui.confirm_delete {
+        main = main.child(confirm_bar(pane, *id, title, &k, cx));
+    }
+    main = main.child(map);
+
+    let mut root = div()
+        .id(("board", pane as usize))
+        .track_focus(&b.focus)
+        .size_full()
+        .flex()
+        .flex_row()
+        .bg(k.bg)
+        .text_color(k.text)
+        .text_size(px(12.))
+        .on_key_down(cx.listener(move |ws, e: &KeyDownEvent, _, cx| {
+            if e.keystroke.key == "escape" {
+                ws.board_close_menu(pane, cx);
+                ws.board_answer_delete(pane, false, cx);
+            }
+        }))
+        .on_drag_move(cx.listener(move |ws, e: &DragMoveEvent<DragState>, _, cx| {
+            let d = e.drag(cx).clone();
+            ws.board_drag_moved(pane, &d, cx);
+        }))
+        .child(main);
+    // Task 7: the station detail panel goes here, right of the map.
+    if let Some(menu) = &b.ui.menu {
+        root = root.child(menu_overlay(pane, menu, &snapshot, &k, cx));
+    }
+    root.into_any_element()
+}
+
+fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hsla {
+    let snap = gilvt_board::Snapshot { projects: vec![gilvt_board::ProjectView { tasks: Vec::new(), loose: Vec::new(), ..p.clone() }] };
+    line_model::build(&snap, None, false, &|_| None, &accents(ui)).projects.first().map(|s| s.color).unwrap_or(line_model::GREY)
+}
+
+fn chip(id: impl Into<gpui::ElementId>, color: Option<Hsla>, label: SharedString, on: bool, k: &Colors, click: impl Fn(&gpui::ClickEvent, &mut Window, &mut gpui::App) + 'static) -> AnyElement {
+    div()
+        .id(id)
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .px(px(10.))
+        .py(px(3.))
+        .rounded_full()
+        .border_1()
+        .border_color(if on { k.accent } else { k.rule })
+        .bg(if on { k.chip_on } else { k.chip })
+        .text_color(if on { k.text } else { k.dim })
+        .cursor_pointer()
+        .children(color.map(|c| div().size(px(8.)).rounded_full().bg(c)))
+        .child(label)
+        .on_click(click)
+        .into_any_element()
+}
+
+fn bar(text: String, k: &Colors) -> AnyElement {
+    div().mx_3().px_2().py_1().rounded(px(4.)).bg(k.danger_bg).text_color(k.danger).child(text).into_any_element()
+}
+
+fn confirm_bar(pane: PaneId, id: CardId, title: &str, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+    let button = |label: &'static str, name: &'static str, danger: bool| {
+        div()
+            .id(name)
+            .px_2()
+            .rounded(px(4.))
+            .cursor_pointer()
+            .border_1()
+            .border_color(if danger { k.danger } else { k.border })
+            .text_color(if danger { k.danger } else { k.text })
+            .bg(k.raised)
+            .child(label)
+    };
+    div()
+        .mx_3()
+        .px_2()
+        .py_1()
+        .rounded(px(4.))
+        .bg(k.danger_bg)
+        .flex()
+        .items_center()
+        .gap_2()
+        .child(div().flex_1().text_color(k.danger).child(match crate::i18n::current() {
+            crate::i18n::Language::English => format!("Delete #{id} “{title}”? Its history goes with it; a task's stations move to Ungrouped."),
+            _ => format!("删除 #{id}「{title}」？它的经过一并删除；任务下的站会移到未分组。"),
+        }))
+        .child(button(crate::i18n::text("删除", "Delete"), "board-delete-yes", true).on_click(cx.listener(move |ws, _, _, cx| ws.board_answer_delete(pane, true, cx))))
+        .child(button(crate::i18n::text("取消", "Cancel"), "board-delete-no", false).on_click(cx.listener(move |ws, _, _, cx| ws.board_answer_delete(pane, false, cx))))
+        .into_any_element()
+}
+
+/// The inline field when it edits `what`.
+fn field_for(b: &BoardPane, what: &Editing) -> Option<AnyElement> {
+    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().w(px(180.)).child(f.1.clone()).into_any_element())
+}
+
+fn project_section(pane: PaneId, b: &BoardPane, s: &ProjectSection, motion: bool, k: &Colors, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let id = s.id;
+    let name = s.name.clone();
+    let mut head = div()
+        .id(("board-project", id as usize))
+        .flex()
+        .items_center()
+        .gap_2()
+        .pt_2()
+        .pb_1()
+        .border_b_1()
+        .border_color(k.rule)
+        .child(div().size(px(10.)).rounded_full().bg(if s.missing { k.faint } else { s.color }))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| ws.board_open_menu(pane, BoardMenu::Project { id, at: e.position }, cx)));
+    head = match field_for(b, &Editing::RenameProject(id)) {
+        Some(f) => head.child(f),
+        None => head.child(div().font_weight(FontWeight::BOLD).text_size(px(13.)).text_color(if s.missing { k.faint } else { k.text }).child(name)),
+    };
+    if s.missing {
+        head = head.child(div().text_color(k.faint).child(crate::i18n::text("目录不存在", "Directory not found")));
+    }
+    let mut sec = div().flex().flex_col().when(s.missing, |d| d.opacity(0.6)).child(head);
+    for line in &s.lines {
+        sec = sec.child(line_row(pane, b, s, line, motion, k, window, cx));
+    }
+    let add_task = Editing::AddTask { project: id };
+    sec = sec.child(match field_for(b, &add_task) {
+        Some(f) => div().py_1().child(f).into_any_element(),
+        None => div()
+            .id(("board-add-task", id as usize))
+            .py_1()
+            .text_color(k.faint)
+            .cursor_pointer()
+            .hover(|st| st.text_color(k.accent))
+            .child(crate::i18n::text("＋ 新任务", "＋ New Task"))
+            .on_click(cx.listener(move |ws, _, window, cx| ws.board_begin_edit(pane, add_task.clone(), String::new(), window, cx)))
+            .into_any_element(),
+    });
+    sec.into_any_element()
+}
+
+#[allow(clippy::too_many_arguments)]
+fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion: bool, k: &Colors, _window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
+    let key: LineKey = (s.id, line.task);
+    let task = line.task;
+    let title = match task {
+        Some(t) => format!("#{t} {}", line.title),
+        None => line.title.clone(),
+    };
+    let mut name = div().id(SharedString::from(format!("board-line-name-{}-{}", s.id, line_slot(task)))).w(px(NAME_W)).flex_none().flex().flex_col().overflow_hidden();
+    name = match task.and_then(|t| field_for(b, &Editing::RenameCard(t))) {
+        Some(f) => name.child(f),
+        None => name.child(div().font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
+    };
+    name = name.child(div().text_size(px(11.)).text_color(k.faint).child(format!("{} · {}/{}", s.name, line.done, line.total)));
+    if let Some(t) = task {
+        // The task's own menu (status, rename, delete), as on a station.
+        name = name.on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
+            ws.board_open_menu(pane, BoardMenu::Station { id: t, at: e.position }, cx);
+        }));
+    }
+
+    let handle = b.line_scroll(key);
+    if let Some(i) = line.scroll_to {
+        let doing = line.stations[i].id;
+        let mut seen = b.scrolled_to.borrow_mut();
+        if seen.get(&key) != Some(&doing) {
+            seen.insert(key, doing);
+            handle.scroll_to_item(i);
+        }
+    }
+    let drop_line = k.accent;
+    let mut track = div()
+        .id(SharedString::from(format!("board-track-{}-{}", s.id, line_slot(task))))
+        .flex_1()
+        .min_w_0()
+        .overflow_x_scroll()
+        .track_scroll(&handle)
+        .flex()
+        .items_start()
+        .py_1()
+        .drag_over::<DragState>(move |st, _, _, _| st.bg(with_alpha_h(drop_line, 0.08)))
+        .on_drop(cx.listener(move |ws, d: &DragState, _, cx| ws.board_drop(pane, d, task, None, cx)));
+    let n = line.stations.len();
+    for (i, st) in line.stations.iter().enumerate() {
+        track = track.child(station(pane, b, line, st, i, n, task, motion, k, cx));
+    }
+    let add = Editing::AddStation { project: s.id, task };
+    track = track.child(match field_for(b, &add) {
+        Some(f) => div().flex_none().pt(px(4.)).pl_2().child(f).into_any_element(),
+        None => div()
+            .id(SharedString::from(format!("board-add-station-{}-{}", s.id, line_slot(task))))
+            .flex_none()
+            .ml_2()
+            .mt(px(2.))
+            .size(px(22.))
+            .rounded_full()
+            .border_1()
+            .border_color(k.rule)
+            .flex()
+            .items_center()
+            .justify_center()
+            .text_color(k.faint)
+            .cursor_pointer()
+            .hover(|st| st.text_color(k.accent).border_color(k.accent))
+            .child("＋")
+            .on_click(cx.listener(move |ws, _, window, cx| ws.board_begin_edit(pane, add.clone(), String::new(), window, cx)))
+            .into_any_element(),
+    });
+    div().flex().items_center().gap_3().py_2().border_b_1().border_color(with_alpha_h(k.rule, 0.6)).child(name).child(track).into_any_element()
+}
+
+/// A line's id part: its task, or 0 for 未分组.
+fn line_slot(task: Option<CardId>) -> CardId {
+    task.unwrap_or(0)
+}
+
+fn with_alpha_h(c: Hsla, a: f32) -> Hsla {
+    Hsla { a, ..c }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: usize, task: Option<CardId>, motion: bool, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+    let id = st.id;
+    let c = line.color;
+    let selected = b.ui.selected == Some(id);
+    let faded = matches!(st.status, Status::Todo | Status::Dropped);
+    // The track behind the circle: from the middle on the first station, to the middle on the last.
+    let mut rail = div().absolute().top(px(10.)).h(px(4.)).bg(with_alpha_h(c, if faded { 0.25 } else { 0.9 }));
+    rail = if i == 0 { rail.left(relative(0.5)) } else { rail.left_0() };
+    rail = if i + 1 == n { rail.right(relative(0.5)) } else { rail.right_0() };
+    let ring = div().rounded_full().border(px(4.));
+    let dot: AnyElement = match st.status {
+        Status::Done => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(c).bg(c).into_any_element(),
+        Status::Doing => {
+            let ring = ring.size(px(24.)).mb(px(4.)).border_color(c).bg(k.bg);
+            if motion {
+                ring.with_animation(("board-pulse", id as usize), Animation::new(PULSE).repeat(), move |el, t| {
+                    el.shadow(vec![BoxShadow { color: with_alpha_h(c, 0.6 * (1. - t)), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(8. * t) }])
+                })
+                .into_any_element()
+            } else {
+                ring.shadow(vec![BoxShadow { color: with_alpha_h(c, 0.35), offset: point(px(0.), px(0.)), blur_radius: px(4.), spread_radius: px(3.) }]).into_any_element()
+            }
+        }
+        Status::Todo => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(with_alpha_h(c, 0.45)).bg(k.bg).into_any_element(),
+        Status::Dropped => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(with_alpha_h(k.faint, 0.4)).bg(k.bg).into_any_element(),
+    };
+    let title_color = if selected || st.status == Status::Doing { k.text } else { k.dim };
+    let mut name = div().w_full().px_1().text_center().whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(title_color).child(st.title.clone());
+    if st.status == Status::Doing {
+        name = name.font_weight(FontWeight::BOLD);
+    }
+    if selected {
+        name = name.underline();
+    }
+    if st.status == Status::Dropped {
+        name = name.line_through();
+    }
+    let mut small = div().flex().justify_center().items_center().gap(px(3.)).text_size(px(11.)).text_color(k.faint).child(format!("#{id}"));
+    for (agent, d) in &st.agents {
+        let color = match d.mark() {
+            Some(m) => hsla(m.color(&crate::theme::current(cx).ui)),
+            None => k.idle_dot,
+        };
+        small = small.child("·").child(div().size(px(6.)).rounded_full().bg(color)).child(agent.clone());
+    }
+    let title = st.title.clone();
+    let drop_line = k.accent;
+    div()
+        .id(("board-station", id as usize))
+        .relative()
+        .flex_none()
+        .w(px(STATION_W))
+        .flex()
+        .flex_col()
+        .items_center()
+        .cursor_pointer()
+        .rounded(px(6.))
+        .when(selected, |d| d.bg(with_alpha_h(k.accent, 0.08)))
+        .child(rail)
+        .child(dot)
+        .child(name)
+        .child(small)
+        .on_click(cx.listener(move |ws, _, window, cx| ws.board_select(pane, id, window, cx)))
+        .on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| ws.board_open_menu(pane, BoardMenu::Station { id, at: e.position }, cx)))
+        .on_drag(DragState { card: id, title }, |d, _, _, cx| cx.new(|_| d.clone()))
+        .drag_over::<DragState>(move |s, _, _, _| s.border_l_2().border_color(drop_line))
+        .on_drop(cx.listener(move |ws, d: &DragState, _, cx| {
+            cx.stop_propagation();
+            ws.board_drop(pane, d, task, Some(id), cx);
+        }))
+        .into_any_element()
+}
+
+/// The right-click menu at the click.
+fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+    let mut list = div()
+        .id("board-menu")
+        .occlude()
+        .min_w(px(170.))
+        .py(px(4.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(k.border)
+        .bg(k.raised)
+        .shadow_lg()
+        .text_size(px(12.5))
+        .text_color(k.text)
+        .on_mouse_down_out(cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
+            // The right click that opens a menu also reaches the one it replaces.
+            if ws.board_menu_at(pane) != Some(e.position) {
+                ws.board_close_menu(pane, cx);
+            }
+        }));
+    let (hover, on_hover) = (k.hover, k.on_accent);
+    let item = |i: usize, label: String, checked: bool, danger: bool| {
+        div()
+            .id(("board-menu-item", i))
+            .flex()
+            .gap(px(6.))
+            .mx(px(4.))
+            .px(px(8.))
+            .py(px(3.))
+            .rounded(px(4.))
+            .when(danger, |d| d.text_color(k.danger))
+            .hover(move |s| s.bg(hover).text_color(on_hover))
+            .child(div().w(px(10.)).child(if checked { "✓" } else { "" }))
+            .child(label)
+    };
+    let at = match *menu {
+        BoardMenu::Station { id, at } => {
+            let card = find_card(snap, id);
+            let (title, status) = card.map(|(t, s)| (t, s)).unwrap_or_default();
+            let statuses = [
+                (Status::Todo, crate::i18n::text("标为待做", "Mark To Do")),
+                (Status::Doing, crate::i18n::text("标为进行中", "Mark Doing")),
+                (Status::Done, crate::i18n::text("标为完成", "Mark Done")),
+                (Status::Dropped, crate::i18n::text("放弃", "Drop")),
+            ];
+            for (i, (s, label)) in statuses.into_iter().enumerate() {
+                list = list.child(item(i, label.into(), status == Some(s), false).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, s, cx))));
+            }
+            list = list.child(div().my(px(3.)).h(px(1.)).bg(k.rule));
+            let current = title.clone();
+            list = list.child(item(4, crate::i18n::text("改名…", "Rename…").into(), false, false).on_click(cx.listener(move |ws, _, window, cx| {
+                ws.board_begin_edit(pane, Editing::RenameCard(id), current.clone(), window, cx)
+            })));
+            list = list.child(item(5, crate::i18n::text("删除…", "Delete…").into(), false, true).on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete(pane, id, title.clone(), cx))));
+            at
+        }
+        BoardMenu::Project { id, at } => {
+            let current = snap.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
+            list = list.child(item(0, crate::i18n::text("改名…", "Rename…").into(), false, false).on_click(cx.listener(move |ws, _, window, cx| {
+                ws.board_begin_edit(pane, Editing::RenameProject(id), current.clone(), window, cx)
+            })));
+            at
+        }
+    };
+    deferred(anchored().position(at).snap_to_window_with_margin(px(8.)).child(list)).with_priority(1).into_any_element()
+}
+
+/// A card's title and own status (a task summarised from its changes has none).
+fn find_card(snap: &gilvt_board::Snapshot, id: CardId) -> Option<(String, Option<Status>)> {
+    for p in &snap.projects {
+        for t in &p.tasks {
+            if t.card.id == id {
+                return Some((t.card.title.clone(), Some(gilvt_board::task_status(t))));
+            }
+            if let Some(c) = t.changes.iter().find(|c| c.id == id) {
+                return Some((c.title.clone(), c.status));
+            }
+        }
+        if let Some(c) = p.loose.iter().find(|c| c.id == id) {
+            return Some((c.title.clone(), c.status));
+        }
+    }
+    None
+}

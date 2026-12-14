@@ -2,6 +2,7 @@
 //! pinned previews, editors), an optional Quick Look overlay, `⌘P` file palette, `⌘⇧R` 会话 palette or `⌘⇧N` 新建 Agent
 //! panel, and the inspector on the right.
 
+mod board;
 mod close;
 mod command_bar;
 mod ended;
@@ -55,6 +56,7 @@ pub use close::{quit_requested, CloseAction};
 pub use debug::WindowInfo;
 pub use pane_drag::DraggedPane;
 pub use history::live_sessions;
+pub use board::board_live_dot;
 pub use monitor::monitor_jump;
 pub use nav::{absolute_cursor_line, running_command, focus_pane_anywhere, inspect_pane_anywhere, notify_all, notify_sessions, resume_pending_anywhere, terminal_dirs, terminal_pids, visible_panes, workspaces};
 
@@ -66,6 +68,8 @@ enum PaneView {
     Editor(Entity<EditorView>),
     /// The 「◎ 监控官」 tab; drawn by the workspace (`monitor::view::render`).
     Monitor(crate::monitor::MonitorPane),
+    /// The 「◈ 看板」 tab (one across all windows); drawn by the workspace (`board::view::render`).
+    Board(crate::board::BoardPane),
 }
 
 /// A terminal pane that goes away (⌘W, a closed tab or window) ends its ssh link: the foreground check
@@ -86,6 +90,7 @@ impl PaneView {
             PaneView::Preview(v) => v.focus_handle(cx),
             PaneView::Editor(v) => v.focus_handle(cx),
             PaneView::Monitor(m) => m.focus.clone(),
+            PaneView::Board(b) => b.focus.clone(),
         }
     }
 
@@ -98,6 +103,7 @@ impl PaneView {
                 format!("{}{}", if v.is_dirty() { "● " } else { "" }, v.title())
             }
             PaneView::Monitor(_) => crate::i18n::text("◎ 监控官", "◎ Monitor").to_string(),
+            PaneView::Board(_) => crate::i18n::text("◈ 看板", "◈ Board").to_string(),
         }
     }
 
@@ -107,7 +113,7 @@ impl PaneView {
             PaneView::Terminal(v) => v.read(cx).cwd(),
             PaneView::Preview(v) => v.read(cx).file_path().and_then(|p| p.parent()).map(PathBuf::from),
             PaneView::Editor(v) => v.read(cx).path().and_then(|p| p.parent()).map(PathBuf::from),
-            PaneView::Monitor(_) => None,
+            PaneView::Monitor(_) | PaneView::Board(_) => None,
         }
     }
 
@@ -117,7 +123,7 @@ impl PaneView {
             PaneView::Terminal(v) => Some(v.clone().into_any_element()),
             PaneView::Preview(v) => Some(v.clone().into_any_element()),
             PaneView::Editor(v) => Some(v.clone().into_any_element()),
-            PaneView::Monitor(_) => None,
+            PaneView::Monitor(_) | PaneView::Board(_) => None,
         }
     }
 }
@@ -745,6 +751,7 @@ impl Workspace {
                 }
                 match self.panes.get(id) {
                     Some(PaneView::Monitor(m)) => el = el.child(crate::monitor::view::render(self, pane, m, window, cx)),
+                    Some(PaneView::Board(b)) => el = el.child(crate::board::view::render(pane, b, window, cx)),
                     Some(pane_view) => el = el.children(pane_view.element()),
                     None => {}
                 }
@@ -982,6 +989,7 @@ impl Render for Workspace {
             .on_action(cx.listener(|ws, _: &OpenCleanup, window, cx| ws.open_cleanup(window, cx)))
             .on_action(cx.listener(|ws, _: &NewAgent, window, cx| ws.toggle_new_agent(window, cx)))
             .on_action(cx.listener(|ws, _: &OpenMonitor, window, cx| ws.open_monitor(window, cx)))
+            .on_action(cx.listener(|ws, _: &OpenBoard, window, cx| ws.open_board(window, cx)))
             // Always registered (also with the 监控官 off, where it does nothing): the root handling the chord is what
             // keeps ⌘⇧M out of a focused terminal's `key_down`, and it enables the 会话 menu item.
             .on_action(cx.listener(|ws, _: &ToggleCommandBar, window, cx| ws.command_bar_event(crate::monitor::command_bar::BarEvent::Toggle, window, cx)))

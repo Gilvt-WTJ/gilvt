@@ -198,6 +198,8 @@ fn window() -> WindowState {
             active_tab: 0,
             monitor: false,
             monitor_active: false,
+            board: false,
+            board_active: false,
             tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: PaneSnap { pane_id: 3, cwd: Some("/tmp/gilvt-lab".into()), agent: None } }, focused: 3 }],
         },
         close_confirm: Some(CloseConfirm {
@@ -360,7 +362,7 @@ fn window_json_shape() {
             "frame": {"x": 100.0, "y": 50.0, "w": 1280.0, "h": 800.0},
             "active_tab": 0,
             "tabs": [{"tree": {"type": "leaf", "pane": {"pane_id": 3, "cwd": "/tmp/gilvt-lab", "agent": null}}, "focused": 3}],
-            "monitor": false, "monitor_active": false
+            "monitor": false, "monitor_active": false, "board": false, "board_active": false
         },
         "close_confirm": {"action": "tab", "items": [{"session": "claude:fcfe2a39", "pane": 3, "name": "Cats or dogs", "status": "在问你"}], "dirty": ["SKILL.md"]},
         "editors": editors,
