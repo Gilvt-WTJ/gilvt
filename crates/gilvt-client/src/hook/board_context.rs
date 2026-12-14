@@ -132,10 +132,17 @@ mod tests {
         let (_d, project, db) = fixture(500);
         let p = payload("startup", &project);
         assert!(context_output("claude", &p, &cfg(false), &db, true).is_some());
-        let t = std::time::Instant::now();
-        assert!(context_output("claude", &p, &cfg(false), &db, true).is_some());
-        let took = t.elapsed();
-        assert!(took < std::time::Duration::from_millis(50), "{took:?}");
+        // Best of 5, so a busy machine (parallel test runs) does not make it flaky; debug builds get a looser bound.
+        let took = (0..5)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                assert!(context_output("claude", &p, &cfg(false), &db, true).is_some());
+                t.elapsed()
+            })
+            .min()
+            .unwrap();
+        let bound = std::time::Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 50 });
+        assert!(took < bound, "{took:?}");
     }
 
     #[test]

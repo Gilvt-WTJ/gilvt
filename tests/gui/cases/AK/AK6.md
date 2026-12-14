@@ -12,7 +12,7 @@ type   "mkdir -p ~/work/ak6 && cd -P ~/work/ak6 && clear\n"
 wait   windows[0].tabs[0].panes[0].cwd contains "/work/ak6"
 type   'gilvt board add "Before corrupt"\n'
 wait   windows[0].tabs[0].panes[0].screen_tail[*] contains "Before corrupt" timeout=10s
-sh     'cd "Library/Application Support/gilvt/state" && rm -f board.db-wal board.db-shm && printf "this is not sqlite" > board.db'
+sh     'cd "Library/Application Support/gilvt/state" && rm -f board.db board.db-wal board.db-shm && printf "this is not sqlite" > board.db'
 restart
 wait   board_store.notice contains "看板数据损坏" timeout=15s
 assert board_store.cards == 0 && board_store.access == "read_write"
