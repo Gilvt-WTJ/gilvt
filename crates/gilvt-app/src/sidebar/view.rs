@@ -245,7 +245,7 @@ pub fn model_for(ws: &Workspace, me: AnyWindowHandle, cx: &App) -> model::Model 
     let c = collect(ws, me, cx);
     let m = model::with_pending(model::build(&c.items, &c.terminals, ws.sidebar(), Instant::now(), &clock), cx.global::<Agents>().pending());
     let m = match cx.try_global::<crate::board::BoardState>() {
-        Some(b) => model::with_board_progress(m, &b.snapshot, &crate::board::progress::cached_project_dir),
+        Some(b) => model::with_board_progress(m, &b.snapshot, &|cwd| crate::board::progress::project_dir(cwd, &b.snapshot, b.version, cx)),
         None => m,
     };
     let monitor = &cx.global::<AppSettings>().0.monitor;

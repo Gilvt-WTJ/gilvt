@@ -538,8 +538,8 @@ fn in_dir<'a>(s: &'a Session, project: &str, cwd: &str) -> Item<'a> {
 }
 
 /// The directory resolves to itself, except a worktree that maps to its main checkout.
-fn resolve(cwd: &str) -> std::path::PathBuf {
-    std::path::PathBuf::from(cwd.replace("/work/gilvt-wt", "/work/gilvt"))
+fn resolve(cwd: &str) -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(cwd.replace("/work/gilvt-wt", "/work/gilvt")))
 }
 
 #[test]

@@ -403,13 +403,13 @@ pub fn with_summaries(mut model: Model, f: impl Fn(&Row) -> Option<String>) -> M
 
 /// Shows each project group's board progress (spec §7.3). A group is matched through the first row whose
 /// directory resolves (`project_dir`, cached by the caller) to a board project with at least one live change.
-pub fn with_board_progress(mut model: Model, snapshot: &gilvt_board::Snapshot, project_dir: &dyn Fn(&str) -> std::path::PathBuf) -> Model {
+pub fn with_board_progress(mut model: Model, snapshot: &gilvt_board::Snapshot, project_dir: &dyn Fn(&str) -> Option<std::path::PathBuf>) -> Model {
     if snapshot.projects.is_empty() {
         return model;
     }
     for s in model.sections.iter_mut().filter(|s| s.kind == SectionKind::Group && s.id.starts_with("project:")) {
         s.board = s.rows.iter().filter(|r| !r.cwd.is_empty()).find_map(|r| {
-            let p = crate::board::progress::project_at(snapshot, &project_dir(&r.cwd))?;
+            let p = crate::board::progress::project_at(snapshot, &project_dir(&r.cwd)?)?;
             let (done, total) = crate::board::progress::project_progress(p)?;
             Some(BoardProgress { project: p.id, text: crate::board::progress::progress_text(done, total) })
         });
