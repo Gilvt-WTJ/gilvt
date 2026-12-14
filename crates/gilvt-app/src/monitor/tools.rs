@@ -110,6 +110,7 @@ pub fn answer_query(q: Query, cx: &mut App) {
     }
     let resp = match &q.request {
         Request::Monitor { token, tool, args } => answer(token, tool, args, cx),
+        Request::Board { pane, cwd, op } => crate::board::requests::handle_request(*pane, cwd, op.clone(), cx),
         _ => Response::Error { message: "not a monitor request".into() },
     };
     q.respond(resp);

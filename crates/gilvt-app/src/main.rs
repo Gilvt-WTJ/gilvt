@@ -1,6 +1,7 @@
 mod actions;
 mod config_file;
 mod agents;
+mod board;
 mod debug_state;
 mod drop;
 mod editor;
@@ -90,6 +91,7 @@ fn main() {
         review::ReviewService::init(state_dir.clone(), cx);
         launcher::History::init(state_dir, cx);
         remote::init(cx);
+        board::init(cx);
         let socket = ipc_bridge::start(hooks, cx);
         cx.background_executor().spawn(async { gilvt_viewer::highlight::preload() }).detach();
         cx.background_executor().spawn(async { markdown::mermaid::preload() }).detach();

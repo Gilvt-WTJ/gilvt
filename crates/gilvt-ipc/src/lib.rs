@@ -345,7 +345,8 @@ fn serve(mut stream: UnixStream, requests: &async_channel::Sender<Request>, quer
             return;
         }
         Ok(req @ (Request::DebugState { .. } | Request::DebugPreedit { .. })) => ask(req, queries, query_timeout),
-        Ok(req @ Request::Monitor { .. }) => ask(req, monitor, query_timeout),
+        // Board writes ride the monitor channel: both are answered one by one on the main thread.
+        Ok(req @ (Request::Monitor { .. } | Request::Board { .. })) => ask(req, monitor, query_timeout),
         Ok(req @ Request::RemoteBegin { .. }) => ask(req, remote, query_timeout),
         Ok(req) => match requests.try_send(req) {
             Ok(()) => Response::Ok,
@@ -780,7 +781,9 @@ mod tests {
     fn board_request_round_trips() {
         let req = Request::Board { pane: Some(3), cwd: "/p".into(), op: serde_json::json!({"op": "delete", "id": 4}) };
         let line = serde_json::to_string(&req).unwrap();
-        assert_eq!(line, r#"{"type":"board","pane":3,"cwd":"/p","op":{"id":4,"op":"delete"}}"#);
+        // Compared as values: key order inside `op` depends on whether serde_json's `preserve_order` is unified in.
+        let expected: serde_json::Value = serde_json::from_str(r#"{"type":"board","pane":3,"cwd":"/p","op":{"id":4,"op":"delete"}}"#).unwrap();
+        assert_eq!(serde_json::from_str::<serde_json::Value>(&line).unwrap(), expected);
         assert_eq!(serde_json::from_str::<Request>(&line).unwrap(), req);
     }
 

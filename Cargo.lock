@@ -2178,6 +2178,7 @@ dependencies = [
  "async-channel 2.5.0",
  "block2",
  "gilvt-agent",
+ "gilvt-board",
  "gilvt-client",
  "gilvt-config",
  "gilvt-editor",
