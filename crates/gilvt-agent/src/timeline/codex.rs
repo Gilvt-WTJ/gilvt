@@ -22,8 +22,11 @@ pub(super) fn apply_record(tl: &mut Timeline, r: &Value, ts: Option<SystemTime>)
 }
 
 fn event_msg(tl: &mut Timeline, p: &Value, ts: Option<SystemTime>) {
+    if let Some(prompt) = crate::codex::user_prompt(p) {
+        tl.open_turn(Source::Transcript, &prompt, ts);
+        return;
+    }
     match str_field(p, "type") {
-        Some("user_message") => tl.open_turn(Source::Transcript, str_field(p, "message").unwrap_or(""), ts),
         Some("task_complete") => {
             let turn = tl.tr_turn(ts);
             tl.end_turn(turn, ts);

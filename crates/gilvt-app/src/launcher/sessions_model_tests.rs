@@ -402,7 +402,7 @@ fn resume_outcomes() {
     assert_eq!(run, Resume::Run { dir: "/Users/u/my lab".into(), command: "cd '/Users/u/my lab' && claude --resume a1".into() });
     assert_eq!(run.toast(), None);
     let codex = entry(AgentKind::Codex, "0199", "/Users/u/lab", "x", 0);
-    assert_eq!(resume(&codex, None, "codex-w", all), Resume::Run { dir: "/Users/u/lab".into(), command: "cd /Users/u/lab && codex-w resume 0199".into() });
+    assert_eq!(resume(&codex, None, "codex-w", all), Resume::Run { dir: "/Users/u/lab".into(), command: "cd /Users/u/lab && codex resume 0199".into() });
     let live = LiveAt { pane: Some(4), location: "右 pane".into(), runtime: None };
     assert_eq!(resume(&e, Some(&live), "claude", all), Resume::Focus(4));
     let away = LiveAt { pane: None, location: String::new(), runtime: None };

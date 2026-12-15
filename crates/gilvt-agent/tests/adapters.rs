@@ -234,3 +234,17 @@ fn codex_rollout_of_a_completed_turn() {
     // last_token_usage (this request), not total_token_usage (the session so far: 2580).
     assert_eq!(usage, [&Event::Usage { context_tokens: 1290, context_window: Some(258400), message_id: None }; 2]);
 }
+
+#[test]
+fn codex_0177_rollout_announces_each_prompt_once() {
+    let events: Vec<Event> = transcript_events(AgentKind::Codex, "codex/rollout-0.177.jsonl").concat();
+    let prompts: Vec<&Event> = events.iter().filter(|e| matches!(e, Event::PromptSubmit { .. })).collect();
+    assert_eq!(
+        prompts,
+        [
+            &Event::PromptSubmit { text: "List the files in this repo".into() },
+            &Event::PromptSubmit { text: "Summarize README.md".into() },
+        ]
+    );
+    assert_eq!(events.last(), Some(&Event::TurnEnd { background_tasks: 0 }));
+}

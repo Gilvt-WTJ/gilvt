@@ -1,5 +1,5 @@
 //! A Codex rollout → [`HistoryEntry`]. The first line (`session_meta`) names the session and decides the
-//! exclusions; prompts are `event_msg` `user_message`s, as in the timeline.
+//! exclusions; prompts are `event_msg` `user_message`s (or, from Codex 0.177, `UserMessage` items), as in the timeline.
 
 use std::io;
 use std::path::{Path, PathBuf};

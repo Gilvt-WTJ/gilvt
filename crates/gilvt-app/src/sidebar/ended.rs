@@ -152,7 +152,7 @@ mod tests {
         // session's original cwd from the index, and so does the sidebar.
         let x = ended(AgentKind::Codex, "x1");
         let r = resume(&x, Some(Path::new("/Users/u/proj")), "codex-w", |_| true);
-        let command = "cd /Users/u/proj && codex-w resume x1".to_string();
+        let command = "cd /Users/u/proj && codex resume x1".to_string();
         assert_eq!(r, Resume::Run { dir: "/Users/u/proj".into(), command }, "the history's cwd wins");
         let mut s = ended(AgentKind::Claude, "c1");
         s.cwd = None;

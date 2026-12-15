@@ -356,7 +356,7 @@ mod tests {
         assert_eq!((a.commands.add, a.commands.input), ([Some([300.0, 58.0, 20.0, 18.0]), None], [Some([270.0, 58.0, 30.0, 18.0]), None]));
         assert_eq!(a.launch.claude.text, "claude");
         assert_eq!((a.launch.codex.text.as_str(), a.launch.codex.editing), ("ttadk codex", true), "the open box's text");
-        assert_eq!(a.launch.codex.preview, ["ttadk codex".to_string(), "ttadk codex resume <会话 ID>".to_string()]);
+        assert_eq!(a.launch.codex.preview, ["ttadk codex".to_string(), "codex resume <会话 ID>".to_string()]);
         assert_eq!(a.launch.codex.error.as_deref(), Some("bad"));
         assert_eq!(a.launch.codex.rect, Some([200.0, 118.0, 240.0, 20.0]));
         assert_eq!((a.status[0].kind, a.status[0].real_path.as_deref(), a.status[0].button), ("claude", Some("/h/.local/bin/claude"), Some(3)));

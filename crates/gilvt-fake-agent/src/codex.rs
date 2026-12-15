@@ -183,8 +183,12 @@ impl Recorder for CodexSession {
         let message = json!({"type": "message", "role": "user", "content": [{"type": "input_text", "text": text}],
             "internal_chat_message_metadata_passthrough": meta});
         self.line(t, "response_item", message);
-        let user = json!({"type": "user_message", "message": text, "images": [], "local_images": [], "audio": [],
-            "local_audio": [], "text_elements": []});
+        // Codex 0.160+ records the prompt as a completed `UserMessage` item; `user_message` is gone.
+        let ms = unix_secs(t) * 1000;
+        let item = json!({"type": "UserMessage", "id": uuid_v7(t), "client_id": Json::Null,
+            "content": [{"type": "text", "text": text, "text_elements": []}]});
+        let user = json!({"type": "item_completed", "thread_id": self.session_id, "turn_id": turn, "item": item,
+            "started_at_ms": ms, "completed_at_ms": ms});
         self.line(t, "event_msg", user);
         let context = crate::recorder::additional_context(&outputs, "UserPromptSubmit")?;
         // Like SessionStart's: a developer message in the conversation.

@@ -183,7 +183,8 @@ fn resume_commands() {
             "01a0eb29-4056-78f2-a118-864580a5a3fb",
             Path::new("/Users/u/My Lab")
         ),
-        "cd '/Users/u/My Lab' && codex-w resume 01a0eb29-4056-78f2-a118-864580a5a3fb"
+        "cd '/Users/u/My Lab' && codex resume 01a0eb29-4056-78f2-a118-864580a5a3fb",
+        "Codex resumes with plain codex, not the configured launch wrapper"
     );
     // Ids come from files on disk: quote them like any other argument.
     assert_eq!(resume_command("claude", AgentKind::Claude, "a b", Path::new("/p")), "cd /p && claude --resume 'a b'");
@@ -210,7 +211,7 @@ fn launch_commands_may_be_several_words() {
     );
     assert_eq!(
         resume_command("ttadk codex", AgentKind::Codex, "abc", Path::new("/r")),
-        "cd /r && ttadk codex resume abc"
+        "cd /r && codex resume abc"
     );
     assert_eq!(
         resume_command("ttadk claude --model 'x y'", AgentKind::Claude, "id1", Path::new("/r")),

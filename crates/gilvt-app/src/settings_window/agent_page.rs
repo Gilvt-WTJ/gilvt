@@ -61,7 +61,8 @@ pub fn launch_preview(kind: AgentKind, launch: &str) -> (String, String) {
         .unwrap_or_else(|| launch.to_string());
     let resume = match kind {
         AgentKind::Claude => format!("{new} --resume {id}"),
-        AgentKind::Codex => format!("{new} resume {id}"),
+        // Codex resumes through plain `codex` (gilvt_agent::resume_command).
+        AgentKind::Codex => format!("codex resume {id}"),
     };
     (new, resume)
 }

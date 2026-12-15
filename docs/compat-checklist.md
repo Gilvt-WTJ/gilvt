@@ -211,7 +211,7 @@ H 之后新增的节与行都必须有「用例」列（`tests/gui/README.md`「
 |---|------|------|------|
 | I1 | 在仓库目录的 pane 里按 `⌘⇧R` | 浮层先显示已有结果（首次启动可能是「正在读取会话…」），扫描期间标「刷新中…」，扫完更新；默认选中「<项目名>」，分组标题「<项目名> · 当前项目」；每行是 Agent 图标、名称、「N 轮」、最后活动时间；刚跑过的两个会话在最上面；界面在扫描期间不卡顿 | [I1](../tests/gui/cases/I/I1.md) |
 | I2 | 选中 Claude 会话按 `↩`（焦点 pane 是空闲 shell；gilvt 刚往里输入过的 pane 在探测到非 shell 前台程序或 5 秒后才算空闲，命令还在排队的 pane 从不空闲，前台未知按忙处理，所以连按两次 `↩` 会开出第二个标签） | 就地输入 `cd <cwd> && claude --resume <id>` 并执行；Claude 显示之前的对话；左栏出现同名会话（不是新会话），检查器时间线补出之前的轮次；再发一条提示词，Claude 能接着原来的上下文回答 | [I2](../tests/gui/cases/I/I2.md) |
-| I3 | 选中 Codex 会话按 `↩`（焦点 pane 正在运行 Agent） | 开一个新标签，shell 出现提示符后输入 `cd <cwd> && codex-w resume <id>`；时间线补出历史轮次，可以接着对话 | [I3](../tests/gui/cases/I/I3.md) 真实 codex（恢复后的历史与接着对话是真实 CLI 的行为） |
+| I3 | 选中 Codex 会话按 `↩`（焦点 pane 正在运行 Agent） | 开一个新标签，shell 出现提示符后输入 `cd <cwd> && codex resume <id>`；时间线补出历史轮次，可以接着对话 | [I3](../tests/gui/cases/I/I3.md) 真实 codex（恢复后的历史与接着对话是真实 CLI 的行为） |
 | I4 | 分别用 `⌘↩`、`⌘⇧↩` 恢复；再在浮层外按 `⌘⇧↩` | 在当前 pane 右侧 / 下方分屏恢复，新 pane 的 cwd 是会话目录；浮层外的 `⌘⇧↩` 仍是最大化 pane | [I4](../tests/gui/cases/I/I4.md) |
 | I5 | 选中一个正在运行的会话（「● 运行中 · <位置>」，位置与左栏一致）按 `↩`；另开一个窗口，在那里的浮层中再试一次 | 跳到该会话所在的 pane（必要时切换标签 / 窗口），不会再恢复一份；该行不能被 `⇧` / `⌘` 点击选中 | [I5](../tests/gui/cases/I/I5.md) |
 | I6 | 依次点「全部项目」「≥ 7 天未活动」，再输入项目名的一部分、首条提示词的一个词、会话 ID 的前几位、cwd 里的一段 | 「全部项目」下每行加上项目名；清理筛选下只剩 7 天未活动的会话，右侧加上大小，出现勾选框和「⇧ / ⌘ 点击多选」；输入时自动切到「全部项目」，当前项目的结果在「其他项目」之前，不区分大小写 | [I6](../tests/gui/cases/I/I6.md) |
@@ -247,6 +247,7 @@ H 之后新增的节与行都必须有「用例」列（`tests/gui/README.md`「
 | I36 | 在 Terminal.app 和 iTerm2 分别运行已安装全局 hook 的 Agent；在 Session Center「运行中」选中后按 `↩` | exact 行显示终端与 TTY；Terminal.app/iTerm2 精确切到匹配 TTY 的 tab/session；gilvt 不启动第二份 Agent | [I36](../tests/gui/cases/I/I36.md) 手动（需要 Terminal.app/iTerm2 与辅助功能授权） |
 | I37 | 在 Warp/VS Code 等其他终端运行 Agent，或让精确 TTY 定位失败，再按 `↩` | 能识别所属应用时至少激活应用；失败时顶部提示手动切换并把 PID/TTY 复制到剪贴板；不会 resume | [I37](../tests/gui/cases/I/I37.md) 手动（需要外部终端） |
 | I38 | 打开 external exact 会话的 Review，依次点「复制诊断」「中断」「终止…」；终止第一次点击后取消/切行，再重新连续点两次 | 诊断只含 Agent/session/PID/启动时间/PGID/TTY/终端/绑定等级；中断发送 SIGINT；终止必须同一会话二次确认才发 SIGTERM；执行前身份变化会拒绝；inferred/unresolved 行的中断和终止禁用 | [I38](../tests/gui/cases/I/I38.md) 手动（会向测试 Agent 发信号） |
+| I39 | Codex 0.160+（rollout 不再写 `user_message`，提示词只在 `item_completed` 的 `UserMessage` 里）的会话：按 `⌘⇧R`，再输入提示词里的词 | 会话列出，名称是首条提示词、轮数正确（每条提示词只算一次）；按提示词能搜到 | [I39](../tests/gui/cases/I/I39.md) |
 
 ## J. 代码视图与渲染视图的选区复制
 

@@ -233,3 +233,11 @@ fn current_codex_background_process_and_subagent_are_visible() {
     let sub = agent.subagent.as_ref().expect("Codex spawn_agent is a subagent row");
     assert_eq!((sub.agent_id.as_str(), sub.agent_type.as_deref(), sub.done), ("thread-review", Some("reviewer"), true));
 }
+
+#[test]
+fn codex_0177_rollout_opens_a_turn_per_user_message_item() {
+    let mut tl = Timeline::new(AgentKind::Codex);
+    feed(&mut tl, &lines("codex/rollout-0.177.jsonl"));
+    let prompts: Vec<&str> = tl.turns().iter().map(|t| t.prompt.as_str()).collect();
+    assert_eq!(prompts, ["List the files in this repo", "Summarize README.md"]);
+}

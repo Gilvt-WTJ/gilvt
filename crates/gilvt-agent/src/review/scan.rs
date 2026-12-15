@@ -336,9 +336,10 @@ impl ReviewScanner {
 
     fn codex(&mut self, r: &Value, start: u64, end: u64, raw: &[u8], ts: Option<SystemTime>) {
         let payload = r.get("payload").unwrap_or(&Value::Null);
-        if (str_field(r, "type"), str_field(payload, "type"))
-            == (Some("event_msg"), Some("user_message"))
-        {
+        let prompt = (str_field(r, "type") == Some("event_msg"))
+            .then(|| crate::codex::user_prompt(payload))
+            .flatten();
+        if let Some(prompt) = prompt {
             let cursor = self
                 .codex_turn_id
                 .clone()
@@ -346,7 +347,7 @@ impl ReviewScanner {
                 .unwrap_or_else(|| Self::fallback(raw, end));
             self.open(
                 cursor,
-                str_field(payload, "message").unwrap_or(""),
+                &prompt,
                 start,
                 ts,
             );

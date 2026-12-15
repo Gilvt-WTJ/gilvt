@@ -416,8 +416,10 @@ impl TurnBuilder {
         let timestamp = timestamp(record);
         let payload = record.get("payload").unwrap_or(&Value::Null);
         match (str_field(record, "type"), str_field(payload, "type")) {
-            (Some("event_msg"), Some("user_message")) => {
-                self.prompt = str_field(payload, "message").unwrap_or("").to_string();
+            (Some("event_msg"), Some("user_message" | "item_completed"))
+                if crate::codex::user_prompt(payload).is_some() =>
+            {
+                self.prompt = crate::codex::user_prompt(payload).unwrap_or_default();
                 self.cursor = Some(
                     codex_turn_id(payload)
                         .map(|turn_id| TurnCursor::Codex {

@@ -214,13 +214,18 @@ pub fn new_agent_command(launch: &str, a: &NewAgent) -> String {
 
 /// `cd <cwd> && claude --resume <id>` / `cd <cwd> && codex resume <id>`. No model / permission flags: the
 /// session keeps its own. The `cd` matters: Claude runs tools in the directory it was resumed from.
+/// Claude resumes through the configured `launch` command; Codex always through plain `codex`, whatever
+/// `codex_launch` says (a wrapper such as `codex-w` need not accept `resume`).
 pub fn resume_command(launch: &str, agent: AgentKind, session_id: &str, cwd: &Path) -> String {
-    let resume = match agent {
-        AgentKind::Claude => "--resume",
-        AgentKind::Codex => "resume",
+    let mut words = match agent {
+        AgentKind::Claude => {
+            let mut words = launch_words(launch);
+            words.push("--resume".to_string());
+            words
+        }
+        AgentKind::Codex => vec!["codex".to_string(), "resume".to_string()],
     };
-    let mut words = launch_words(launch);
-    words.extend([resume.to_string(), shell_quote(session_id)]);
+    words.push(shell_quote(session_id));
     in_dir(cwd, &words.join(" "))
 }
 

@@ -44,7 +44,7 @@ pub(crate) fn parse_record(r: &Value) -> Vec<Event> {
 fn event_msg(p: &Value) -> Vec<Event> {
     let event = match str_field(p, "type") {
         Some("token_count") => token_count(p),
-        Some("user_message") => Some(Event::PromptSubmit { text: str_field(p, "message").unwrap_or("").to_string() }),
+        Some("user_message" | "item_completed") => user_prompt(p).map(|text| Event::PromptSubmit { text }),
         Some("task_complete") => Some(Event::TurnEnd { background_tasks: 0 }),
         // The user pressed Esc: like a Claude interruption, not an error.
         Some("turn_aborted") if str_field(p, "reason") == Some("interrupted") => Some(Event::Interrupted),
@@ -56,6 +56,27 @@ fn event_msg(p: &Value) -> Vec<Event> {
         _ => None,
     };
     event.into_iter().collect()
+}
+
+/// The prompt an `event_msg` payload announces. Codex up to 0.16x writes `user_message`; 0.177 writes
+/// only `item_completed` with a `UserMessage` item instead. Older rollouts persisted `item_completed` just
+/// for `SubAgentActivity`, so no rollout carries both forms and each prompt is read once.
+pub(crate) fn user_prompt(p: &Value) -> Option<String> {
+    match str_field(p, "type")? {
+        "user_message" => Some(str_field(p, "message").unwrap_or("").to_string()),
+        "item_completed" => {
+            let item = p.get("item").filter(|i| str_field(i, "type") == Some("UserMessage"))?;
+            let content = item.get("content").and_then(Value::as_array)?;
+            let text = content
+                .iter()
+                .filter(|b| str_field(b, "type") == Some("text"))
+                .filter_map(|b| str_field(b, "text"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            Some(text)
+        }
+        _ => None,
+    }
 }
 
 /// Context occupancy is the last request's total (what the next request carries), against the model window.

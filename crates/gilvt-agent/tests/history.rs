@@ -177,3 +177,20 @@ fn files_of_a_session() {
     let e = parse_codex_rollout(&rollout).unwrap();
     assert_eq!(session_files(&e), vec![rollout.clone(), rollout.with_extension("jsonl.langsmith")]);
 }
+
+/// Codex 0.177 writes the prompt only as an `item_completed` `UserMessage` (no `user_message`); the
+/// `role: user` response items, which also carry injected environment context, are not prompts.
+#[test]
+fn codex_0177_rollout_prompts_come_from_user_message_items() {
+    let e = parse_codex_rollout(&fixture("codex/rollout-0.177.jsonl")).expect("a 0.177 session is listed");
+    assert_eq!(e.session_id, "00000000-0000-7000-8000-000000000177");
+    assert_eq!(e.first_prompt, "List the files in this repo");
+    assert_eq!(e.turns, 2, "each prompt counted once");
+}
+
+/// Older rollouts persist `user_message` and no `UserMessage` items: still one turn per prompt.
+#[test]
+fn codex_legacy_rollout_prompts_are_not_double_counted() {
+    let e = parse_codex_rollout(&codex(CODEX_CLI.0, CODEX_CLI.1)).unwrap();
+    assert_eq!(e.turns, 3);
+}
