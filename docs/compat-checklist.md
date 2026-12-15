@@ -713,6 +713,9 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK19 | 远端 pane 里运行 `gilvt board` | 提示「远端会话暂不支持看板」并退出 1 | [AK19](../tests/gui/cases/AK/AK19.md) |
 | AK20 | 真实 `claude` 在有卡片的项目里 `/compact` 后问看板 | compact 后的上下文含看板摘要 | [AK20](../tests/gui/cases/AK/AK20.md) 真实 claude（需要真实 compact） |
 | AK21 | 真实 `codex` 在有卡片的项目里启动后问看板 | SessionStart 注入生效（codex-cli 0.177.4 的 schema 支持 `additionalContext`） | [AK21](../tests/gui/cases/AK/AK21.md) 真实 codex（fake agent 只模拟格式，要确认真实 Codex 把注入交给模型） |
+| AK22 | git 仓库里看板没有未完成事项，启动 fake claude；再在非 git 目录启动 | git 仓库里 SessionStart 注入以「[gilvt 项目看板 · <项目>] 这个项目在看板上还没有未完成的事项。」开头的用法提示；非 git 目录没有注入 | [AK22](../tests/gui/cases/AK/AK22.md) |
+| AK23 | 看板上点「＋ 添加项目」，目录预填当前仓库，输入任务标题 ⏎ | 表单关闭，筛选为该项目，新任务线出现并被选中；`gilvt board list` 可见；「选择文件夹…」是系统对话框，在用例 judge 里手动确认 | [AK23](../tests/gui/cases/AK/AK23.md) |
+| AK24 | 添加项目时目录不存在，⏎ | 表单保持打开并显示红字；看板与 `gilvt board list` 都没有新项目；Esc 取消什么都不写 | [AK24](../tests/gui/cases/AK/AK24.md) |
 
 ## 已知限制（M1）
 

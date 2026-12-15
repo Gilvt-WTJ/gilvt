@@ -113,6 +113,7 @@ gilvt board export [--project <p>] # 导出 Markdown
 - Codex 的 SessionStart 是否支持注入、字段名，以 fixture 为准；不支持则只靠约定。
   - *结论*：codex-cli 0.177.4 的内嵌 schema 支持 SessionStart 的 `hookSpecificOutput.additionalContext`，Codex 也注入（fixture `crates/gilvt-client/tests/fixtures/codex-session-start-output.json`）。
 - `gilvt board --help` 末尾附一段可粘贴到 `CLAUDE.md` / `AGENTS.md` 的约定；gilvt 不自动改这些文件。
+- *用法提示*：当前目录在 git 仓库里、该项目在看板上没有未完成的事项（空看板或全部完成）时，注入「[gilvt 项目看板 · <项目名>] 这个项目在看板上还没有未完成的事项。」开头的一段用法提示（怎么用 `gilvt board add` 记事项）；非 git 目录什么也不注入。设计见 `docs/design/2026-12-14-gilvt-board-onboarding-hint-design.md`。
 - 配置 `[board] inject_context = true`（默认开）。
   - *实现*：这个设置属于 app 的设置（`config.toml`，由 gilvt-app 的 `settings.rs` 解析）；`gilvt hook` 进程不经 app，直接读同一个 `config.toml` 的这一项，两边保持一致。
 
@@ -127,6 +128,7 @@ gilvt board export [--project <p>] # 导出 Markdown
 - 线超出宽度时横向滚动；有进行中站点的线自动滚到让它可见。
 - 「未分组」的 change 作为该项目的一条灰色线。
 - 交互：点站点 → 右侧详情（§7.2）；拖动站点调整顺序或拖到别的线（换任务）；右键菜单设状态、改名、删除（删除需确认）；每条线末端「＋」加站；项目段末尾「＋ 新任务」。
+- 筛选项末尾有「＋ 添加项目」：打开表单（项目目录预填最近聚焦终端的 cwd 所在的项目根，可改，也可「选择文件夹…」；第一个任务的标题），⏎ 添加成任务线，Esc 取消。目录不存在 / 不是目录 / 相对路径 / 标题为空时表单内报错、不写入。空看板上的按钮同此。成功后筛选切到该项目并选中新任务。DebugState：`board.chips[kind=="add_project"]`、`board.add_project`。
 - 每个项目一个颜色（自动分配，可改），任务线在项目色的基础上变化明度。
 
 ### 7.2 站点详情面板
