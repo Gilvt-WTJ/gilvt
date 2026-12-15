@@ -604,7 +604,7 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
         Status::Dropped => k.faint,
         _ => k.dim,
     };
-    let mut name = div().mt(px(6.)).w_full().px_1().text_size(px(12.)).line_height(px(16.)).text_center().line_clamp(2).text_ellipsis().text_color(title_color).child(st.title.clone());
+    let mut name = div().mt(px(6.)).w_full().px_1().text_size(px(12.)).line_height(px(16.)).text_center().line_clamp(2).text_color(title_color).child(st.title.clone());
     if st.status == Status::Doing {
         name = name.font_weight(FontWeight::BOLD);
     }
