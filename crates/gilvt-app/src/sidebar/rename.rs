@@ -127,6 +127,14 @@ impl RenameField {
         self.text.deselect();
     }
 
+    /// Replaces the text (a value filled in for the user), cursor after it.
+    pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.text = RenameText::new(text);
+        self.text.deselect();
+        self.marked = None;
+        cx.notify();
+    }
+
     fn on_key_down(&mut self, event: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
         if self.marked.is_some() {
             return; // IME composition owns the keyboard.

@@ -173,6 +173,14 @@ pub enum RectId {
     BoardAddStation(i64, i64),
     /// A chip above the board map: 0 = 全部项目, -1 = 显示已放弃, otherwise the project id.
     BoardChip(i64),
+    /// 「＋ 添加项目」 at the end of the board's chips.
+    BoardAddProject,
+    /// The project directory input of the add-project form.
+    BoardAddProjectDir,
+    /// The first task input of the add-project form.
+    BoardAddProjectTitle,
+    /// 「选择文件夹…」 of the add-project form.
+    BoardAddProjectPick,
     /// The board's station detail panel.
     BoardDetail,
     /// Its 「新建 Agent 开始做」.

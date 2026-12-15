@@ -257,7 +257,8 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review }`：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应 |
 | `detail.notes_rect` | rect 或 `null` | 「要做什么 / 定了什么」的文字（点击进入编辑；编辑时是输入框） |
 | `add_station_rects` | 数组 | 每条线末尾的「＋」：`[{ task, project, rect }]`（`project` 是项目目录） |
-| `chips` | 数组 | 线路图上方的筛选项，按绘制顺序：`[{ kind, project, active, rect }]`。`kind`：`all`（「全部项目」）/ `project`（`project` 是项目目录，其余为 `null`）/ `dropped`（「显示已放弃」）；`active` = 亮着（筛选中的项目，或已放弃正在显示）；`rect` 点击 = 切换 |
+| `chips` | 数组 | 线路图上方的筛选项，按绘制顺序：`[{ kind, project, active, rect }]`。`kind`：`all`（「全部项目」）/ `project`（`project` 是项目目录，其余为 `null`）/ `dropped`（「显示已放弃」）/ `add_project`（末尾的「＋ 添加项目」，表单打开时 `active` 为 `true`）；`active` = 亮着（筛选中的项目，或已放弃正在显示）；`rect` 点击 = 切换（`add_project`：打开表单；只读看板上只显示「更新版本」提示） |
+| `add_project` | 对象或 `null` | 「＋ 添加项目」表单，关闭时为 `null`：`{ dir, title, error, rect_dir, rect_title, rect_pick }`。`dir` / `title` 是两个输入框当前的文字（`dir` 打开时预填最近聚焦的终端 pane 的 cwd，后台规整成项目根后回填，用户改过就不回填）；`error` 是表单里的红字（目录不存在 / 不是目录 / 相对路径 / 标题为空），无则 `null`；`rect_dir` / `rect_title` 是两个输入框，`rect_pick` 是「选择文件夹…」（系统对话框）。⏎ 提交：成功后表单关闭、`filter` 变为该项目、`selected` 为新任务；Esc 取消，什么都不写 |
 
 例：
 

@@ -3,13 +3,13 @@
 use std::rc::Rc;
 
 use gilvt_board::{resolve_project_dir, CardId, Op, ProjectId, SessionRef, Status};
-use gpui::{App, AppContext as _, Context, Focusable as _, Pixels, Point, Window};
+use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Pixels, Point, Window};
 
 use super::{PaneView, Tab, Workspace};
 use crate::agents::Agents;
 use crate::board::detail_model::{self, Detail, FileDelta, LiveSession};
 use crate::board::line_model::AgentDot;
-use crate::board::{BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
+use crate::board::{AddProjectFields, AddProjectForm, BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
 use crate::pane_tree::{next_pane_id, PaneId, PaneTree};
 use crate::sidebar::rename::{RenameEvent, RenameField};
 
@@ -273,6 +273,159 @@ impl Workspace {
             window.focus(&focus);
         }
         cx.notify();
+    }
+
+    /// The directory of the terminal pane last looked at in this window: the active tab's focused pane, else the
+    /// nearest tab's (no focus history is kept, so the nearest tab stands in for the most recent one).
+    fn recent_terminal_cwd(&self, cx: &App) -> Option<std::path::PathBuf> {
+        let mut order: Vec<usize> = (0..self.tabs.len()).collect();
+        order.sort_by_key(|&i| i.abs_diff(self.active));
+        order.into_iter().find_map(|i| match self.panes.get(&self.tabs[i].focused) {
+            Some(p @ PaneView::Terminal(_)) => p.cwd(cx),
+            _ => None,
+        })
+    }
+
+    /// 「＋ 添加项目」: opens the form, the directory prefilled from the recent terminal (resolved to its project
+    /// root off the main thread; filled in only while the user has not changed it).
+    pub(crate) fn board_open_add_project(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.board_writable(pane, cx) {
+            return;
+        }
+        if let Some(f) = self.board_mut(pane).and_then(|b| b.add_fields.clone()) {
+            window.focus(&f.title.focus_handle(cx));
+            return;
+        }
+        let cwd = self.recent_terminal_cwd(cx);
+        let prefill = cwd.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
+        let dir = cx.new(|cx| {
+            let mut f = crate::sidebar::rename::RenameField::with_placeholder(&prefill, crate::i18n::text("项目目录", "Project directory"), window, cx);
+            f.deselect();
+            f
+        });
+        let title = cx.new(|cx| crate::sidebar::rename::RenameField::with_placeholder("", crate::i18n::text("第一个任务，⏎ 添加", "First task, ⏎ to add"), window, cx));
+        let on_event = move |ws: &mut Self, _: &gpui::Entity<RenameField>, ev: &RenameEvent, window: &mut Window, cx: &mut Context<Self>| match ev {
+            RenameEvent::Commit(_) => ws.board_submit_add_project(pane, window, cx),
+            RenameEvent::Cancel => ws.board_cancel_add_project(pane, window, cx),
+            // Moving between the two inputs (or to 「选择文件夹…」) keeps the form open.
+            RenameEvent::Blurred => {}
+        };
+        let subs = vec![cx.subscribe_in(&dir, window, on_event), cx.subscribe_in(&title, window, on_event)];
+        let Some(b) = self.board_mut(pane) else { return };
+        b.field = None;
+        b.ui.menu = None;
+        b.ui.error = None;
+        b.ui.add_project = Some(AddProjectForm { dir: prefill.clone(), title: String::new(), error: None });
+        b.add_fields = Some(AddProjectFields { dir: dir.clone(), title: title.clone(), pending: Rc::default(), _subs: Rc::new(subs) });
+        window.focus(&title.focus_handle(cx));
+        cx.notify();
+        let Some(cwd) = cwd else { return };
+        let resolving = cx.background_spawn(async move { gilvt_board::project_of(&cwd).0 });
+        cx.spawn_in(window, async move |ws, cx| {
+            let root = resolving.await.display().to_string();
+            let _ = ws.update_in(cx, |ws, _, cx| {
+                let Some(b) = ws.board_mut(pane) else { return };
+                let (Some(form), Some(fields)) = (b.ui.add_project.as_mut(), b.add_fields.as_ref()) else { return };
+                // Same form (its input is still the one prefilled) and the user has not changed it.
+                if fields.dir != dir || fields.dir.read(cx).text() != form.dir {
+                    return;
+                }
+                form.dir = root.clone();
+                dir.update(cx, |f, cx| f.set_text(&root, cx));
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// ⏎ in the form: checks it (a refusal shows in the form), resolves the project root off the main thread, then
+    /// adds the task; the board then shows that project with the new task selected.
+    pub(crate) fn board_submit_add_project(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(fields) = self.board_mut(pane).and_then(|b| b.add_fields.clone()) else { return };
+        if fields.pending.get() || !self.board_writable(pane, cx) {
+            return;
+        }
+        let (dir, title) = (fields.dir.read(cx).text().to_string(), fields.title.read(cx).text().to_string());
+        let home = std::env::var_os("HOME").map(std::path::PathBuf::from).unwrap_or_default();
+        let checked = crate::board::validate_add_project(&dir, &title, &home);
+        let Some(b) = self.board_mut(pane) else { return };
+        let Some(form) = b.ui.add_project.as_mut() else { return };
+        form.title = title;
+        let (path, title) = match checked {
+            Ok(ok) => ok,
+            Err(e) => {
+                form.error = Some(e);
+                cx.notify();
+                return;
+            }
+        };
+        form.error = None;
+        fields.pending.set(true);
+        let resolving = cx.background_spawn(async move { gilvt_board::project_of(&path).0 });
+        cx.spawn_in(window, async move |ws, cx| {
+            let project_dir = resolving.await;
+            let _ = ws.update_in(cx, |ws, window, cx| {
+                fields.pending.set(false);
+                // The form was closed (or replaced) meanwhile: nothing is written.
+                if ws.board_mut(pane).and_then(|b| b.add_fields.as_ref()).is_none_or(|f| f.dir != fields.dir) {
+                    return;
+                }
+                match crate::board::apply(Op::Add { project_dir, title, parent: None, task: true, note: None }, None, cx) {
+                    Ok(applied) => {
+                        ws.board_cancel_add_project(pane, window, cx);
+                        if let Some(ui) = ws.board_ui_mut(pane) {
+                            ui.filter = Some(applied.project);
+                            ui.selected = applied.ids.first().copied();
+                        }
+                    }
+                    Err(e) => {
+                        if let Some(form) = ws.board_ui_mut(pane).and_then(|ui| ui.add_project.as_mut()) {
+                            form.error = Some(e.to_string());
+                        }
+                    }
+                }
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    /// Esc in the form: closed, nothing written; the keyboard goes back to the map.
+    pub(crate) fn board_cancel_add_project(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(b) = self.board_mut(pane) else { return };
+        b.ui.add_project = None;
+        if b.add_fields.take().is_some() {
+            let focus = b.focus.clone();
+            window.focus(&focus);
+        }
+        cx.notify();
+    }
+
+    /// 「选择文件夹…」: the system folder picker; the chosen folder goes into the directory input.
+    pub(crate) fn board_pick_folder(&mut self, pane: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(dir) = self.board_mut(pane).and_then(|b| b.add_fields.as_ref().map(|f| f.dir.clone())) else { return };
+        let rx = cx.prompt_for_paths(PathPromptOptions { files: false, directories: true, multiple: false, prompt: Some(crate::i18n::text("选择", "Choose").into()) });
+        cx.spawn_in(window, async move |ws, cx| {
+            let Ok(Ok(Some(paths))) = rx.await else { return };
+            let Some(path) = paths.into_iter().next() else { return };
+            let text = path.display().to_string();
+            let _ = ws.update_in(cx, |ws, window, cx| {
+                let Some(b) = ws.board_mut(pane) else { return };
+                if b.add_fields.as_ref().is_none_or(|f| f.dir != dir) {
+                    return;
+                }
+                if let Some(form) = b.ui.add_project.as_mut() {
+                    form.dir = text.clone();
+                    form.error = None;
+                }
+                dir.update(cx, |f, cx| f.set_text(&text, cx));
+                if let Some(f) = ws.board_mut(pane).and_then(|b| b.add_fields.as_ref()) {
+                    window.focus(&f.title.focus_handle(cx));
+                }
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     /// A station dropped on a line: before `before` (a station of that line), or at its end.

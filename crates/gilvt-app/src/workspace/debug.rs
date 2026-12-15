@@ -271,7 +271,19 @@ impl Workspace {
         let mut chips = vec![ds::BoardChipDebug { kind: "all", project: None, active: model.filter.is_none(), rect: rect(RectId::BoardChip(0)) }];
         chips.extend(snapshot.projects.iter().map(|p| ds::BoardChipDebug { kind: "project", project: Some(p.path.display().to_string()), active: model.filter == Some(p.id), rect: rect(RectId::BoardChip(p.id)) }));
         chips.push(ds::BoardChipDebug { kind: "dropped", project: None, active: b.ui.show_dropped, rect: rect(RectId::BoardChip(-1)) });
-        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips })
+        chips.push(ds::BoardChipDebug { kind: "add_project", project: None, active: b.ui.add_project.is_some(), rect: rect(RectId::BoardAddProject) });
+        let add_project = b.ui.add_project.as_ref().map(|f| {
+            let typed = |e: Option<&gpui::Entity<crate::sidebar::rename::RenameField>>, fallback: &str| e.map(|e| e.read(cx).text().to_string()).unwrap_or_else(|| fallback.to_string());
+            ds::BoardAddProjectDebug {
+                dir: typed(b.add_fields.as_ref().map(|a| &a.dir), &f.dir),
+                title: typed(b.add_fields.as_ref().map(|a| &a.title), &f.title),
+                error: f.error.clone(),
+                rect_dir: rect(RectId::BoardAddProjectDir),
+                rect_title: rect(RectId::BoardAddProjectTitle),
+                rect_pick: rect(RectId::BoardAddProjectPick),
+            }
+        });
+        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project })
     }
 
     /// The editor panes of every tab, in tab then layout order.

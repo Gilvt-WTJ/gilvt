@@ -101,6 +101,15 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
         &k,
         cx.listener(move |ws, _, _, cx| ws.board_toggle_dropped(pane, cx)),
     ));
+    chips = chips.child(chip(
+        "board-chip-add-project",
+        RectId::BoardAddProject,
+        None,
+        add_project_label(),
+        b.ui.add_project.is_some(),
+        &k,
+        cx.listener(move |ws, _, window, cx| ws.board_open_add_project(pane, window, cx)),
+    ));
 
     let mut map = div().id(("board-map", pane as usize)).flex_1().min_h_0().overflow_y_scroll().track_scroll(&b.scroll).px_3().pb_3().flex().flex_col().gap_3();
     if model.projects.is_empty() {
@@ -108,6 +117,23 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
             "看板还是空的。在项目目录里运行 gilvt board add \"任务名\" --task，或者让 Agent 用 gilvt board 记录计划。",
             "The board is empty. Run gilvt board add \"Task\" --task in a project directory, or let an agent record its plan with gilvt board.",
         )));
+        if b.ui.add_project.is_none() {
+            map = map.child(
+                div()
+                    .id("board-empty-add-project")
+                    .mt_2().w(px(120.)).text_center()
+                    .px(px(10.))
+                    .py(px(3.))
+                    .rounded(px(4.))
+                    .border_1()
+                    .border_color(k.border)
+                    .bg(k.raised)
+                    .cursor_pointer()
+                    .hover(|st| st.text_color(k.accent).border_color(k.accent))
+                    .child(add_project_label())
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.board_open_add_project(pane, window, cx))),
+            );
+        }
     }
     for section in &model.projects {
         map = map.child(project_section(pane, b, section, motion, &k, window, cx));
@@ -119,6 +145,9 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
     }
     if let Some(e) = &b.ui.error {
         main = main.child(bar(e.clone(), &k));
+    }
+    if let (Some(form), Some(fields)) = (&b.ui.add_project, &b.add_fields) {
+        main = main.child(add_project_form(pane, form, fields, &k, cx));
     }
     if let Some((id, title)) = &b.ui.confirm_delete {
         main = main.child(confirm_bar(pane, *id, title, &k, cx));
@@ -181,6 +210,53 @@ fn chip(id: impl Into<gpui::ElementId>, rect: RectId, color: Option<Hsla>, label
         .children(color.map(|c| div().size(px(8.)).rounded_full().bg(c)))
         .child(label)
         .on_click(click)
+        .into_any_element()
+}
+
+fn add_project_label() -> SharedString {
+    crate::i18n::text("＋ 添加项目", "＋ Add Project").into()
+}
+
+/// The 「＋ 添加项目」 form above the map: directory (with 「选择文件夹…」) and first task; ⏎ adds, Esc cancels.
+fn add_project_form(pane: PaneId, form: &super::AddProjectForm, fields: &super::AddProjectFields, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+    let label = |text: &'static str| div().flex_none().text_color(k.dim).child(text);
+    let input = |rect: RectId, w: f32, field: gpui::Entity<crate::sidebar::rename::RenameField>| div().relative().children(rects::recorder(rect)).w(px(w)).child(field);
+    let row = div()
+        .flex()
+        .flex_wrap()
+        .items_center()
+        .gap_2()
+        .child(label(crate::i18n::text("项目目录", "Directory")))
+        .child(input(RectId::BoardAddProjectDir, 320., fields.dir.clone()))
+        .child(
+            div()
+                .id("board-add-project-pick")
+                .relative()
+                .children(rects::recorder(RectId::BoardAddProjectPick))
+                .px_2()
+                .rounded(px(4.))
+                .border_1()
+                .border_color(k.border)
+                .bg(k.raised)
+                .cursor_pointer()
+                .child(crate::i18n::text("选择文件夹…", "Choose Folder…"))
+                .on_click(cx.listener(move |ws, _, window, cx| ws.board_pick_folder(pane, window, cx))),
+        )
+        .child(label(crate::i18n::text("第一个任务", "First task")))
+        .child(input(RectId::BoardAddProjectTitle, 240., fields.title.clone()))
+        .child(div().text_color(k.faint).child(crate::i18n::text("⏎ 添加 · Esc 取消", "⏎ to add · Esc to cancel")));
+    div()
+        .mx_3()
+        .px_2()
+        .py_2()
+        .rounded(px(6.))
+        .border_1()
+        .border_color(k.rule)
+        .flex()
+        .flex_col()
+        .gap_1()
+        .child(row)
+        .children(form.error.clone().map(|e| div().text_color(k.danger).child(e)))
         .into_any_element()
 }
 

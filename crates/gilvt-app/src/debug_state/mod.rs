@@ -287,14 +287,31 @@ pub struct BoardDebug {
     pub detail: Option<BoardDetailDebug>,
     /// The 「＋」 at the end of each line drawn, in drawing order.
     pub add_station_rects: Vec<BoardAddStationDebug>,
-    /// The chips above the map, in drawing order: 全部项目, one per project, 显示已放弃.
+    /// The chips above the map, in drawing order: 全部项目, one per project, 显示已放弃, ＋ 添加项目.
     pub chips: Vec<BoardChipDebug>,
+    /// The 「＋ 添加项目」 form; null while it is closed.
+    pub add_project: Option<BoardAddProjectDebug>,
+}
+
+/// `windows[].board.add_project`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardAddProjectDebug {
+    /// What the project directory input holds.
+    pub dir: String,
+    /// What the first task input holds.
+    pub title: String,
+    /// The red refusal under the form; null when none.
+    pub error: Option<String>,
+    pub rect_dir: Option<Rect4>,
+    pub rect_title: Option<Rect4>,
+    /// 「选择文件夹…」.
+    pub rect_pick: Option<Rect4>,
 }
 
 /// `windows[].board.chips[]`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BoardChipDebug {
-    /// `all` / `project` / `dropped`.
+    /// `all` / `project` / `dropped` / `add_project`.
     pub kind: &'static str,
     /// The project's directory (`project` chips); null otherwise.
     pub project: Option<String>,

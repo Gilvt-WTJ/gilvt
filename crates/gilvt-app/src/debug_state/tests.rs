@@ -1039,7 +1039,8 @@ fn board_debug() -> BoardDebug {
             notes_rect: r(6.0),
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
-        chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }],
+        chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
+        add_project: Some(BoardAddProjectDebug { dir: "/p/new".into(), title: "第一件事".into(), error: Some("目录不存在".into()), rect_dir: r(10.0), rect_title: r(11.0), rect_pick: None }),
     }
 }
 
@@ -1063,6 +1064,10 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));
+    assert_eq!(b["chips"][1], json!({ "kind": "add_project", "project": null, "active": false, "rect": [9.0, 10.0, 20.0, 10.0] }));
+    assert_eq!(b["add_project"], json!({
+        "dir": "/p/new", "title": "第一件事", "error": "目录不存在", "rect_dir": [10.0, 10.0, 20.0, 10.0], "rect_title": [11.0, 10.0, 20.0, 10.0], "rect_pick": null
+    }));
     let store = serde_json::to_value(BoardStoreDebug { path: "/s/board.db".into(), access: "read_only_newer", notice: Some("n".into()), cards: 4 }).unwrap();
     assert_eq!(store, json!({"path": "/s/board.db", "access": "read_only_newer", "notice": "n", "cards": 4}));
 }
@@ -1077,8 +1082,10 @@ fn board_absent_is_null() {
     let mut b = board_debug();
     b.detail = None;
     b.projects[0].lines[0].rect = None;
+    b.add_project = None;
     let v = serde_json::to_value(&b).unwrap();
     assert_eq!(v["detail"], json!(null));
+    assert_eq!(v["add_project"], json!(null), "the form is closed");
     assert_eq!(v["projects"][0]["lines"][0]["rect"], json!(null));
     assert_eq!(serde_json::to_value(top_level(1, false, None, 0)).unwrap()["board_store"]["cards"], 0);
 }

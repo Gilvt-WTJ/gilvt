@@ -171,6 +171,18 @@ pub struct BoardPane {
     pub detail: Rc<RefCell<Option<CachedDetail>>>,
     /// The detail panel's vertical scroll.
     pub detail_scroll: ScrollHandle,
+    /// The two inputs of the 「＋ 添加项目」 form while it is open (`ui.add_project`).
+    pub add_fields: Option<AddProjectFields>,
+}
+
+/// The inputs of the 「＋ 添加项目」 form, with their event subscriptions.
+#[derive(Clone)]
+pub struct AddProjectFields {
+    pub dir: Entity<RenameField>,
+    pub title: Entity<RenameField>,
+    /// A submit is being resolved in the background (a second ⏎ waits for it).
+    pub pending: Rc<std::cell::Cell<bool>>,
+    pub _subs: Rc<Vec<Subscription>>,
 }
 
 impl BoardPane {
@@ -184,6 +196,7 @@ impl BoardPane {
             field: None,
             detail: Rc::default(),
             detail_scroll: ScrollHandle::new(),
+            add_fields: None,
         }
     }
 
@@ -221,6 +234,54 @@ pub struct BoardUi {
     pub confirm_delete: Option<(CardId, String)>,
     /// The last edit the board refused (shown above the map until the next edit).
     pub error: Option<String>,
+    /// The 「＋ 添加项目」 form, while it is open.
+    pub add_project: Option<AddProjectForm>,
+}
+
+/// The 「＋ 添加项目」 form: the project directory and the first task's title as last filled in by the app (the
+/// inputs hold what is typed), and the refusal of the last submit.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct AddProjectForm {
+    pub dir: String,
+    pub title: String,
+    pub error: Option<String>,
+}
+
+/// Checks the form's directory and title: trimmed, `~` expanded to `home`, the directory absolute and existing.
+/// Returns the canonical directory (not yet resolved to its git root) and the title.
+pub fn validate_add_project(dir: &str, title: &str, home: &std::path::Path) -> Result<(std::path::PathBuf, String), String> {
+    let dir = dir.trim();
+    if dir.is_empty() {
+        return Err(crate::i18n::text("请填写项目目录", "Enter the project directory").into());
+    }
+    let path = if dir == "~" {
+        home.to_path_buf()
+    } else if let Some(rest) = dir.strip_prefix("~/") {
+        home.join(rest)
+    } else {
+        std::path::PathBuf::from(dir)
+    };
+    if !path.is_absolute() {
+        return Err(crate::i18n::text("项目目录要写完整路径（以 / 或 ~ 开头）", "Use a full path for the project directory (starting with / or ~)").into());
+    }
+    if !path.exists() {
+        return Err(match crate::i18n::current() {
+            crate::i18n::Language::English => format!("The directory does not exist: {}", path.display()),
+            _ => format!("目录不存在：{}", path.display()),
+        });
+    }
+    if !path.is_dir() {
+        return Err(match crate::i18n::current() {
+            crate::i18n::Language::English => format!("Not a directory: {}", path.display()),
+            _ => format!("不是目录：{}", path.display()),
+        });
+    }
+    let title = title.trim();
+    if title.is_empty() {
+        return Err(crate::i18n::text("请填写第一个任务", "Enter the first task").into());
+    }
+    let path = path.canonicalize().map_err(|e| e.to_string())?;
+    Ok((path, title.to_string()))
 }
 
 /// What a station drags: its card and title (for the chip under the pointer).
@@ -316,5 +377,26 @@ mod tests {
         assert_eq!(Editing::AddTask { project: 9 }.op("x", dir), None, "the project is gone");
         assert_eq!(Editing::Notes(4).op(" 定了 ", dir), Some(Op::SetNotes { id: 4, text: "定了".into() }));
         assert_eq!(Editing::Notes(4).op("", dir), Some(Op::SetNotes { id: 4, text: String::new() }), "notes may be emptied");
+    }
+
+    #[test]
+    fn add_project_is_validated() {
+        let tmp = std::env::temp_dir().join(format!("gilvt-add-project-{}", std::process::id()));
+        let home = tmp.join("home");
+        std::fs::create_dir_all(home.join("x")).unwrap();
+        std::fs::write(tmp.join("file"), "").unwrap();
+        let canon = |p: &std::path::Path| p.canonicalize().unwrap();
+
+        assert_eq!(validate_add_project("~/x", " 第一件事 ", &home), Ok((canon(&home.join("x")), "第一件事".to_string())), "~ expands to home");
+        assert_eq!(validate_add_project("~", "t", &home), Ok((canon(&home), "t".to_string())));
+        let padded = format!("  {}  ", tmp.display());
+        assert_eq!(validate_add_project(&padded, "t", &home), Ok((canon(&tmp), "t".to_string())), "trimmed");
+        assert!(validate_add_project("rel/dir", "t", &home).is_err(), "relative paths are refused");
+        assert!(validate_add_project("", "t", &home).is_err(), "empty dir");
+        let gone = validate_add_project(&tmp.join("nope").display().to_string(), "t", &home).unwrap_err();
+        assert!(gone.contains("不存在") || gone.contains("does not exist"), "{gone}");
+        assert!(validate_add_project(&tmp.join("file").display().to_string(), "t", &home).is_err(), "a file is not a directory");
+        assert!(validate_add_project(&tmp.display().to_string(), "   ", &home).is_err(), "empty title");
+        std::fs::remove_dir_all(&tmp).unwrap();
     }
 }
