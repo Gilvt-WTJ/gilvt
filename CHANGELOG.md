@@ -7,6 +7,8 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-15
+
 ### Added
 
 - 左栏顶部新增「项目看板」入口：显示进行中的站数（蓝色徽标），有未读完成时下面一行「● 新完成 M 未读」；点一下打开或切到看板，看板是当前标签时高亮。
@@ -183,7 +185,8 @@ First public release.
   downloads, and installs when you quit gilvt, so running agents are never interrupted; "Check for
   Updates…" in the app menu, and `[update] mode = "download" | "check" | "off"` in `config.toml`.
 
-[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.7.0...main
+[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.8.0...main
+[0.8.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.5.0...v0.5.1
