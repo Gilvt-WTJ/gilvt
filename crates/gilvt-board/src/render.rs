@@ -195,6 +195,12 @@ pub fn onboarding_hint(project: &Path) -> String {
     )
 }
 
+/// The SessionStart sentence asking the agent to name a project whose name still comes from the README or the
+/// directory (spec §4).
+pub fn naming_hint(current: &str) -> String {
+    format!("这个项目在看板上的名字还是「{current}」。看完 README 后，用 `gilvt board name \"<2–6 个词的项目名>\"` 给它起一个让人一眼看懂的名字。")
+}
+
 /// The SessionStart reminder: doing items first, then todo, `max_lines` lines in all (header and an overflow
 /// line included) followed by the usage hints. `None` when the project is off the board or has nothing open.
 pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<String> {

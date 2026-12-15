@@ -25,6 +25,13 @@ pub fn context_output(agent: &str, payload: &Value, cfg: &HookConfig, board_path
     }
     let cwd = payload.get("cwd").and_then(Value::as_str).filter(|c| !c.is_empty())?;
     let (project, is_git) = gilvt_board::project_of(Path::new(cwd));
+    // The hint for a project that is not on the board yet: what it would be named on creation.
+    let off_board = || {
+        let name = gilvt_board::readme_name(&project)
+            .or_else(|| project.file_name().map(|n| n.to_string_lossy().into_owned()))
+            .unwrap_or_else(|| project.display().to_string());
+        format!("{}\n{}", gilvt_board::onboarding_hint(&project), gilvt_board::naming_hint(&name))
+    };
     let text = match gilvt_board::Board::open_existing_read_only(board_path) {
         // A broken database: stay silent.
         Err(_) => return None,
@@ -32,13 +39,25 @@ pub fn context_output(agent: &str, payload: &Value, cfg: &HookConfig, board_path
             if board.access() == gilvt_board::Access::ReadOnlyNewer {
                 return None;
             }
-            match gilvt_board::summary(&board.snapshot().ok()?, &project, MAX_LINES) {
-                Some(summary) => summary,
-                None if is_git => gilvt_board::onboarding_hint(&project),
+            let snap = board.snapshot().ok()?;
+            let on_board = snap.projects.iter().find(|p| p.path == project);
+            let naming = on_board
+                .filter(|p| matches!(p.name_source, gilvt_board::NameSource::Readme | gilvt_board::NameSource::Dir))
+                .map(|p| gilvt_board::naming_hint(&p.name));
+            match gilvt_board::summary(&snap, &project, MAX_LINES) {
+                Some(summary) => match naming {
+                    Some(n) => format!("{summary}\n{n}"),
+                    None => summary,
+                },
+                None if is_git && on_board.is_none() => off_board(),
+                None if is_git => match naming {
+                    Some(n) => format!("{}\n{n}", gilvt_board::onboarding_hint(&project)),
+                    None => gilvt_board::onboarding_hint(&project),
+                },
                 None => return None,
             }
         }
-        Ok(None) if is_git => gilvt_board::onboarding_hint(&project),
+        Ok(None) if is_git => off_board(),
         Ok(None) => return None,
     };
     serde_json::to_string(&json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})).ok()
@@ -239,6 +258,46 @@ mod tests {
             .unwrap();
         let bound = std::time::Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 50 });
         assert!(took < bound, "{took:?}");
+    }
+
+    #[test]
+    fn naming_hint_by_source() {
+        // fixture projects are created with the directory name as source.
+        let (_d, project, db) = fixture(1);
+        let text = context_of(&context_output("claude", &payload("startup", &project), &cfg(false), &db, true).unwrap());
+        assert!(text.starts_with("[gilvt 项目看板 · "), "{text}");
+        assert!(text.ends_with("给它起一个让人一眼看懂的名字。"), "{text}");
+        assert!(text.contains("gilvt board name"), "{text}");
+        assert!(text.contains("这个项目在看板上的名字还是「proj」"), "{text}");
+        // Once named by an agent or the user: no hint.
+        for by_user in [false, true] {
+            let (mut board, _) = Board::open(&db).unwrap();
+            let op = if by_user {
+                Op::RenameProject { project: 1, name: "Named".into() }
+            } else {
+                Op::NameProject { project_dir: project.clone(), name: "Named".into() }
+            };
+            board.apply(&op, None, 3).unwrap();
+            drop(board);
+            let text = context_of(&context_output("claude", &payload("startup", &project), &cfg(false), &db, true).unwrap());
+            assert!(!text.contains("gilvt board name"), "{text}");
+        }
+    }
+
+    #[test]
+    fn naming_hint_on_onboarding_paths() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("myrepo");
+        std::fs::create_dir(&repo).unwrap();
+        git_init(&repo);
+        std::fs::write(repo.join("README.md"), "# Cool Tool\n").unwrap();
+        let db = d.path().join("none/board.db");
+        let text = context_of(&context_output("claude", &payload("startup", &repo), &cfg(false), &db, true).unwrap());
+        assert!(text.contains("还没有未完成的事项") && text.contains("名字还是「Cool Tool」") && text.contains("gilvt board name"), "{text}");
+        // Not a git repo: still silent.
+        let plain = d.path().join("plain");
+        std::fs::create_dir(&plain).unwrap();
+        assert_eq!(context_output("claude", &payload("startup", &plain), &cfg(false), &db, true), None);
     }
 
     #[test]
