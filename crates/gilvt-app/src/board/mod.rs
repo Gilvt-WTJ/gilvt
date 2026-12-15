@@ -11,10 +11,14 @@ pub mod progress;
 #[cfg(test)]
 mod line_model_tests;
 pub mod requests;
+#[allow(dead_code)] // used by the v2 view (board v2 Task 4)
+pub mod v2_model;
+#[cfg(test)]
+mod v2_model_tests;
 pub mod view;
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -240,7 +244,7 @@ impl BoardPane {
     }
 }
 
-/// The tab's view state (kept in its pane, not saved).
+/// The tab's view state (kept in its pane; only `expanded_done` and `done_tasks_open` are saved with the layout).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoardUi {
     /// The project chip that is on; None = 全部.
@@ -262,6 +266,26 @@ pub struct BoardUi {
     pub error: Option<String>,
     /// The 「＋ 添加项目」 form, while it is open.
     pub add_project: Option<AddProjectForm>,
+    /// Task cards whose done stations are expanded (the 未分组 card of project p is `v2_model::loose_key(p)`).
+    pub expanded_done: HashSet<CardId>,
+    /// Projects whose 「已完成的任务」 list is open.
+    pub done_tasks_open: HashSet<ProjectId>,
+}
+
+impl BoardUi {
+    /// The part saved with the layout.
+    pub fn snap(&self) -> crate::persist::snapshot::BoardUiSnap {
+        let mut expanded_done: Vec<_> = self.expanded_done.iter().copied().collect();
+        let mut done_tasks_open: Vec<_> = self.done_tasks_open.iter().copied().collect();
+        expanded_done.sort_unstable();
+        done_tasks_open.sort_unstable();
+        crate::persist::snapshot::BoardUiSnap { expanded_done, done_tasks_open }
+    }
+
+    pub fn restore(&mut self, snap: &crate::persist::snapshot::BoardUiSnap) {
+        self.expanded_done = snap.expanded_done.iter().copied().collect();
+        self.done_tasks_open = snap.done_tasks_open.iter().copied().collect();
+    }
 }
 
 /// The 「＋ 添加项目」 form: the project directory and the first task's title as last filled in by the app (the

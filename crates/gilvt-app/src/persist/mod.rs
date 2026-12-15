@@ -193,6 +193,7 @@ mod tests {
             monitor_active: false,
             board: false,
             board_active: false,
+            board_ui: None,
             tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: PaneSnap { pane_id: id, cwd: None, agent: None } }, focused: id }],
         };
         let snap = |ids: &[u64]| Snapshot { version: VERSION, windows: ids.iter().map(|&i| win(i)).collect() };
@@ -208,7 +209,7 @@ mod tests {
     #[test]
     fn a_window_without_terminal_tabs_is_not_saved() {
         use snapshot::{NodeSnap, PaneSnap, TabSnap, WindowSnap};
-        let monitor_only = WindowSnap { frame: None, active_tab: 0, tabs: vec![], monitor: true, monitor_active: true, board: false, board_active: false };
+        let monitor_only = WindowSnap { frame: None, active_tab: 0, tabs: vec![], monitor: true, monitor_active: true, board: false, board_active: false, board_ui: None };
         assert!(!saved_window(&monitor_only), "a monitor-only window would make an older gilvt discard the file");
         let with_terminal = WindowSnap {
             tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: PaneSnap { pane_id: 1, cwd: None, agent: None } }, focused: 1 }],

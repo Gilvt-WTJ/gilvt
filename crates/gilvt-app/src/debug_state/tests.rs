@@ -201,6 +201,7 @@ fn window() -> WindowState {
             monitor_active: false,
             board: false,
             board_active: false,
+            board_ui: None,
             tabs: vec![TabSnap { tree: NodeSnap::Leaf { pane: PaneSnap { pane_id: 3, cwd: Some("/tmp/gilvt-lab".into()), agent: None } }, focused: 3 }],
         },
         close_confirm: Some(CloseConfirm {

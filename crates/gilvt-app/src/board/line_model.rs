@@ -133,7 +133,7 @@ fn line(task: Option<CardId>, title: String, changes: &[CardView], color: Hsla, 
     Line { task, title, done, doing, total, color, stations, scroll_to }
 }
 
-fn accent_for(id: ProjectId, accents: &[Hsla]) -> Hsla {
+pub(crate) fn accent_for(id: ProjectId, accents: &[Hsla]) -> Hsla {
     if accents.is_empty() {
         return GREY;
     }
@@ -148,7 +148,7 @@ fn shade(base: Hsla, i: usize) -> Hsla {
 }
 
 /// `#rrggbb` (a project's own color).
-fn parse_hex(s: &str) -> Option<Hsla> {
+pub(crate) fn parse_hex(s: &str) -> Option<Hsla> {
     let hex = s.strip_prefix('#').unwrap_or(s);
     if hex.len() != 6 {
         return None;

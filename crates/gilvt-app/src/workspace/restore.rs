@@ -19,10 +19,15 @@ impl Workspace {
         let mut tabs = Vec::new();
         let (mut monitor, mut monitor_active) = (false, false);
         let (mut board, mut board_active) = (false, false);
+        let mut board_ui = None;
         for (i, tab) in self.tabs.iter().enumerate() {
             if tab.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Board(_)))) {
                 board = true;
                 board_active |= i == self.active;
+                board_ui = tab.tree.panes().iter().find_map(|p| match self.panes.get(p) {
+                    Some(PaneView::Board(b)) => Some(b.ui.snap()),
+                    _ => None,
+                });
                 continue;
             }
             let only_monitor = tab.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Monitor(_))));
@@ -43,7 +48,7 @@ impl Workspace {
             tabs.push(TabSnap { tree, focused });
         }
         let r = to_rect(window.bounds());
-        WindowSnap { frame: Some(FrameSnap { x: r.x, y: r.y, w: r.w, h: r.h }), active_tab: active, tabs, monitor, monitor_active, board, board_active }
+        WindowSnap { frame: Some(FrameSnap { x: r.x, y: r.y, w: r.w, h: r.h }), active_tab: active, tabs, monitor, monitor_active, board, board_active, board_ui }
     }
 
     /// A window rebuilt from `snap`: every terminal restarts in its saved cwd under its saved pane id (a missing
@@ -86,7 +91,12 @@ impl Workspace {
             ws.open_tab(home, window, cx);
         }
         if snap.board {
-            let _ = ws.insert_board_tab(None, window, cx); // inserts at 0 (no monitor yet)
+            let at = ws.insert_board_tab(None, window, cx); // inserts at 0 (no monitor yet)
+            if let (Some(saved), Some(tab)) = (&snap.board_ui, ws.tabs.get(at)) {
+                if let Some(PaneView::Board(b)) = ws.panes.get_mut(&tab.focused) {
+                    b.ui.restore(saved);
+                }
+            }
         }
         if snap.monitor {
             ws.open_monitor(window, cx); // inserts at 0 and activates it
@@ -121,7 +131,7 @@ mod tests {
     use super::*;
 
     fn snap(active_tab: usize, monitor: bool, monitor_active: bool) -> WindowSnap {
-        WindowSnap { frame: None, active_tab, tabs: vec![], monitor, monitor_active, board: false, board_active: false }
+        WindowSnap { frame: None, active_tab, tabs: vec![], monitor, monitor_active, board: false, board_active: false, board_ui: None }
     }
 
     #[test]

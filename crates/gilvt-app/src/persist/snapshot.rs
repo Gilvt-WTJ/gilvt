@@ -157,6 +157,20 @@ pub struct WindowSnap {
     /// …and it was the active tab.
     #[serde(default)]
     pub board_active: bool,
+    /// The board tab's remembered view state (which done stations / done-task lists are open). Added in board v2.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub board_ui: Option<BoardUiSnap>,
+}
+
+/// The board tab's view state saved with the layout.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct BoardUiSnap {
+    /// Task cards whose done stations are expanded (the 未分组 card of project p is `-p`).
+    #[serde(default)]
+    pub expanded_done: Vec<i64>,
+    /// Projects whose 「已完成的任务」 list is open.
+    #[serde(default)]
+    pub done_tasks_open: Vec<i64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -221,6 +235,7 @@ mod tests {
                 monitor_active: false,
                 board: false,
                 board_active: false,
+                board_ui: None,
             }],
         };
         (t, snap)
@@ -370,6 +385,7 @@ mod tests {
             monitor_active: false,
             board: false,
             board_active: false,
+            board_ui: None,
         });
         assert_eq!(snap.max_pane_id(), 77);
         assert!(snap.validate().is_ok());
