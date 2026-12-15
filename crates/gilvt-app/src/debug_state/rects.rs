@@ -181,6 +181,20 @@ pub enum RectId {
     BoardAddProjectTitle,
     /// 「选择文件夹…」 of the add-project form.
     BoardAddProjectPick,
+    /// The hover × of a station (card id), while the pointer is on it.
+    BoardStationDelete(i64),
+    /// The hover trash button of a task line (task card id), while the pointer is on its name.
+    BoardLineDelete(i64),
+    /// The delete confirm bar's 「删除」/「连同 N 个站一起删除」/「移除」.
+    BoardConfirmYes,
+    /// Its 「只删任务，站移到未分组」 (tasks only).
+    BoardConfirmTaskOnly,
+    /// Its 「取消」.
+    BoardConfirmNo,
+    /// 「撤销」 of the undo note under the map.
+    BoardUndo,
+    /// The detail panel's delete button.
+    BoardDetailDelete,
     /// The board's station detail panel.
     BoardDetail,
     /// Its 「新建 Agent 开始做」.

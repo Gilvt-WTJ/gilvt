@@ -122,6 +122,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
     let k = K::new(&theme.ui);
     let mono = crate::inspector::timeline_view::mono_font(&cx.global::<AppSettings>().0.fallback_fonts);
     let id = d.id;
+    let writable = cx.try_global::<super::BoardState>().is_some_and(|s| s.access == gilvt_board::Access::ReadWrite);
 
     // Head: project dot + crumb, title + status badge, the mini line.
     let badge = super::view::status_color(d.status, &theme.ui);
@@ -154,7 +155,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 .text_size(px(11.))
                 .text_color(k.faint)
                 .child(div().flex_none().size(px(8.)).rounded_full().bg(project_dot.unwrap_or(k.idle)))
-                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("{} ›", d.crumb))),
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(d.crumb.clone())),
         )
         .child(
             div()
@@ -174,7 +175,30 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                         .text_size(px(11.))
                         .text_color(badge)
                         .child(status_word(d.status)),
-                ),
+                )
+                .when(writable, |row| {
+                    let title = d.title.clone();
+                    row.child(
+                        div()
+                            .id("board-detail-delete")
+                            .relative()
+                            .children(rects::recorder(RectId::BoardDetailDelete))
+                            .flex_none()
+                            .size(px(24.))
+                            .rounded(px(5.))
+                            .border_1()
+                            .border_color(Hsla { a: 0.5, ..k.removed })
+                            .flex()
+                            .items_center()
+                            .justify_center()
+                            .text_size(px(12.))
+                            .text_color(k.removed)
+                            .cursor_pointer()
+                            .hover(|st| st.bg(Hsla { a: 0.12, ..k.removed }))
+                            .child("🗑")
+                            .on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete(pane, id, title.clone(), cx))),
+                    )
+                }),
         )
         .child(mini);
 

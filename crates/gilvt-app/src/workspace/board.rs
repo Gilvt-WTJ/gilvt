@@ -9,6 +9,7 @@ use super::{PaneView, Tab, Workspace};
 use crate::agents::Agents;
 use crate::board::detail_model::{self, Detail, FileDelta, LiveSession};
 use crate::board::line_model::AgentDot;
+use crate::board::pending::{Confirm, DeleteChoice, PendingDelete};
 use crate::board::{AddProjectFields, AddProjectForm, BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
 use crate::pane_tree::{next_pane_id, PaneId, PaneTree};
 use crate::sidebar::rename::{RenameEvent, RenameField};
@@ -178,25 +179,90 @@ impl Workspace {
         self.board_apply(pane, Op::SetStatus { id, status, note: None }, cx);
     }
 
-    /// 删除…: the confirm bar asks first.
+    /// 删除… on a station or task (menu, hover button, detail panel): the confirm bar asks first.
     pub(crate) fn board_ask_delete(&mut self, pane: PaneId, id: CardId, title: String, cx: &mut Context<Self>) {
+        if !self.board_writable(pane, cx) {
+            return;
+        }
+        let Some(b) = self.board_mut(pane) else { return };
+        let snap = b.visible_snapshot(cx);
+        b.ui.menu = None;
+        b.ui.confirm = Some(Confirm::for_card(&snap, id, title));
+        cx.notify();
+    }
+
+    /// 从看板移除… on a project's heading.
+    pub(crate) fn board_ask_delete_project(&mut self, pane: PaneId, id: ProjectId, cx: &mut Context<Self>) {
+        if !self.board_writable(pane, cx) {
+            return;
+        }
+        let Some(b) = self.board_mut(pane) else { return };
+        let snap = b.visible_snapshot(cx);
+        b.ui.menu = None;
+        b.ui.confirm = Confirm::for_project(&snap, id);
+        cx.notify();
+    }
+
+    /// The confirm bar's answer: a delete starts its undo window (pushing out, and so writing, an earlier one).
+    pub(crate) fn board_answer_delete(&mut self, pane: PaneId, choice: DeleteChoice, cx: &mut Context<Self>) {
+        let Some(b) = self.board_mut(pane) else { return };
+        let Some(confirm) = b.ui.confirm.take() else { return };
+        cx.notify();
+        let Some(op) = choice.op(&confirm) else { return };
+        let snap = cx.global::<BoardState>().snapshot.clone();
+        let Some(b) = self.board_mut(pane) else { return };
+        let label = crate::board::pending::label(&confirm);
+        let pushed_out = b.ui.begin_pending(PendingDelete::new(op, label, std::time::Instant::now()), &snap);
+        if let Some(op) = pushed_out {
+            self.board_apply(pane, op, cx);
+        }
+        cx.spawn(async move |ws, cx| {
+            cx.background_executor().timer(crate::board::pending::UNDO_WINDOW).await;
+            let _ = ws.update(cx, |ws, cx| ws.board_commit_due(pane, cx));
+        })
+        .detach();
+    }
+
+    /// 撤销: drops the pending delete.
+    pub(crate) fn board_undo_delete(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         if let Some(ui) = self.board_ui_mut(pane) {
-            ui.menu = None;
-            ui.confirm_delete = Some((id, title));
-            cx.notify();
+            if ui.pending_delete.take().is_some() {
+                cx.notify();
+            }
         }
     }
 
-    pub(crate) fn board_answer_delete(&mut self, pane: PaneId, delete: bool, cx: &mut Context<Self>) {
+    /// The undo timer: writes the pending delete once its window is over (a newer delete has a later deadline).
+    fn board_commit_due(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        let due = self.board_ui_mut(pane).and_then(|ui| ui.pending_delete.as_ref()).is_some_and(|p| p.deadline <= std::time::Instant::now());
+        if due {
+            self.board_commit_pending(pane, cx);
+        }
+    }
+
+    /// Writes the pending delete now.
+    pub(crate) fn board_commit_pending(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if let Some(p) = self.board_ui_mut(pane).and_then(|ui| ui.pending_delete.take()) {
+            self.board_apply(pane, p.op, cx);
+        }
+    }
+
+    /// Writes every board pane's pending delete (app quit).
+    pub(crate) fn board_commit_all_pending(&mut self, cx: &mut Context<Self>) {
+        if let Some(pane) = self.board_pane() {
+            self.board_commit_pending(pane, cx);
+        }
+    }
+
+    /// The pointer entered or left a station (`task` false) or a task line's name (`task` true).
+    pub(crate) fn board_hover(&mut self, pane: PaneId, id: CardId, task: bool, on: bool, cx: &mut Context<Self>) {
         let Some(ui) = self.board_ui_mut(pane) else { return };
-        let Some((id, _)) = ui.confirm_delete.take() else { return };
-        if ui.selected == Some(id) && delete {
-            ui.selected = None;
+        let slot = if task { &mut ui.hover_task } else { &mut ui.hover_station };
+        let next = if on { Some(id) } else if *slot == Some(id) { None } else { *slot };
+        if *slot != next {
+            *slot = next;
+            cx.notify();
         }
-        if delete {
-            self.board_apply(pane, Op::Delete { id }, cx);
-        }
-        cx.notify();
     }
 
     /// Opens the inline field for `editing`, starting from `current` (selected, so typing replaces it).
@@ -612,5 +678,16 @@ impl Workspace {
         let launch = cx.global::<crate::theme::AppSettings>().0.agent.launch(prefs.agent).to_string();
         let command = gilvt_agent::new_agent_command(&launch, &spec);
         self.run_command(crate::launcher::Location::NewTab, d.project.path, command, window, cx);
+    }
+}
+
+/// A pane is being closed: a board's delete still in its undo window is written now.
+pub(super) fn board_pane_removed(v: &PaneView, cx: &mut App) {
+    if let PaneView::Board(b) = v {
+        if let Some(p) = &b.ui.pending_delete {
+            if let Err(e) = crate::board::apply(p.op.clone(), None, cx) {
+                eprintln!("gilvt: board: {e}");
+            }
+        }
     }
 }

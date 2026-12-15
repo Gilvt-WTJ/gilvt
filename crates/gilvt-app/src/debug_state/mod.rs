@@ -291,6 +291,34 @@ pub struct BoardDebug {
     pub chips: Vec<BoardChipDebug>,
     /// The 「＋ 添加项目」 form; null while it is closed.
     pub add_project: Option<BoardAddProjectDebug>,
+    /// The delete confirm bar; null while it is not shown.
+    pub confirm: Option<BoardConfirmDebug>,
+    /// 「已删除 #12 · 撤销」 under the map; null outside a delete's undo window.
+    pub undo: Option<BoardUndoDebug>,
+}
+
+/// `windows[].board.confirm`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardConfirmDebug {
+    /// card | task | project
+    pub kind: &'static str,
+    /// The card id (card / task) or project id.
+    pub id: i64,
+    /// 「删除」/「连同 N 个站一起删除」/「移除」.
+    pub rect_yes: Option<Rect4>,
+    /// 「只删任务，站移到未分组」 (task only).
+    pub rect_task_only: Option<Rect4>,
+    /// 「取消」.
+    pub rect_no: Option<Rect4>,
+}
+
+/// `windows[].board.undo`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardUndoDebug {
+    /// 「已删除 #12」 / 「已移除「名称」」.
+    pub text: String,
+    /// 「撤销」.
+    pub rect: Option<Rect4>,
 }
 
 /// `windows[].board.add_project`.
@@ -337,6 +365,8 @@ pub struct BoardLineDebug {
     pub title: String,
     pub rect: Option<Rect4>,
     pub stations: Vec<BoardStationDebug>,
+    /// The trash button after the task name, drawn only while the pointer is on the name (null otherwise, and on 未分组).
+    pub rect_delete: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -350,6 +380,8 @@ pub struct BoardStationDebug {
     /// Sessions of it still in a pane.
     pub agents: Vec<BoardStationAgent>,
     pub rect: Option<Rect4>,
+    /// The × at its top right, drawn only while the pointer is on the station (null otherwise).
+    pub rect_delete: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -404,6 +436,8 @@ pub struct BoardDetailButtons {
     pub reopen: Option<Rect4>,
     /// 「打开会话回看」 (done).
     pub open_review: Option<Rect4>,
+    /// The red delete button in the head (any status; null on a read-only board).
+    pub delete: Option<Rect4>,
 }
 
 /// `windows[].inspector.board_row`: 「看板 #5 …」 under the status card.

@@ -74,16 +74,19 @@ fn accents(ui: &gilvt_theme::UiColors) -> Vec<Hsla> {
 /// This frame's line map for the pane's view state.
 pub fn model(b: &BoardPane, cx: &gpui::App) -> LineModel {
     let theme = crate::theme::current(cx);
-    let Some(state) = cx.try_global::<BoardState>() else { return LineModel::default() };
+    if cx.try_global::<BoardState>().is_none() {
+        return LineModel::default();
+    }
+    let snapshot = b.visible_snapshot(cx);
     let live = |r: &gilvt_board::SessionRef| crate::workspace::board_live_dot(r, cx);
-    line_model::build(&state.snapshot, b.ui.filter, b.ui.show_dropped, &live, &accents(&theme.ui))
+    line_model::build(&snapshot, b.ui.filter, b.ui.show_dropped, &live, &accents(&theme.ui))
 }
 
 pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: &mut Context<Workspace>) -> AnyElement {
     let theme = crate::theme::current(cx);
     let k = Colors::new(&theme.ui);
     let model = model(b, cx);
-    let snapshot = cx.global::<BoardState>().snapshot.clone();
+    let snapshot = b.visible_snapshot(cx);
     let notice = cx.global::<BoardState>().notice.clone();
     let motion = !crate::native::reduce_motion();
 
@@ -152,10 +155,13 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
     if let (Some(form), Some(fields)) = (&b.ui.add_project, &b.add_fields) {
         main = main.child(add_project_form(pane, form, fields, &k, cx));
     }
-    if let Some((id, title)) = &b.ui.confirm_delete {
-        main = main.child(confirm_bar(pane, *id, title, &k, cx));
+    if let Some(c) = &b.ui.confirm {
+        main = main.child(confirm_bar(pane, c, &k, cx));
     }
     main = main.child(map);
+    if let Some(p) = &b.ui.pending_delete {
+        main = main.child(undo_bar(pane, &p.label, &k, cx));
+    }
 
     let mut root = div()
         .id(("board", pane as usize))
@@ -169,7 +175,7 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
         .on_key_down(cx.listener(move |ws, e: &KeyDownEvent, _, cx| {
             if e.keystroke.key == "escape" {
                 ws.board_close_menu(pane, cx);
-                ws.board_answer_delete(pane, false, cx);
+                ws.board_answer_delete(pane, super::pending::DeleteChoice::Cancel, cx);
             }
         }))
         // Drops run before these (bubble order), so a drag released anywhere ends here.
@@ -192,6 +198,11 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
         root = root.child(menu_overlay(pane, menu, &snapshot, &k, &theme.ui, cx));
     }
     root.into_any_element()
+}
+
+/// Whether the board takes edits (a board written by a newer gilvt draws no delete buttons).
+fn writable(cx: &gpui::App) -> bool {
+    cx.try_global::<BoardState>().is_some_and(|s| s.access == gilvt_board::Access::ReadWrite)
 }
 
 fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hsla {
@@ -279,10 +290,13 @@ fn bar(text: String, k: &Colors) -> AnyElement {
     div().mx_3().px_2().py_1().rounded(px(4.)).bg(k.danger_bg).text_color(k.danger).child(text).into_any_element()
 }
 
-fn confirm_bar(pane: PaneId, id: CardId, title: &str, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
-    let button = |label: &'static str, name: &'static str, danger: bool| {
+fn confirm_bar(pane: PaneId, c: &super::pending::Confirm, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+    use super::pending::{Confirm, DeleteChoice};
+    let button = |label: String, name: &'static str, rect: RectId, danger: bool, choice: DeleteChoice| {
         div()
             .id(name)
+            .relative()
+            .children(rects::recorder(rect))
             .px_2()
             .rounded(px(4.))
             .cursor_pointer()
@@ -290,24 +304,90 @@ fn confirm_bar(pane: PaneId, id: CardId, title: &str, k: &Colors, cx: &mut Conte
             .border_color(if danger { k.danger } else { k.border })
             .text_color(if danger { k.danger } else { k.text })
             .bg(k.raised)
+            .whitespace_nowrap()
             .child(label)
+            .on_click(cx.listener(move |ws, _, _, cx| ws.board_answer_delete(pane, choice, cx)))
     };
+    let english = crate::i18n::english();
+    let text = match c {
+        Confirm::Card { id, title } if english => format!("Delete #{id} “{title}”? Its history goes with it."),
+        Confirm::Card { id, title } => format!("删除 #{id}「{title}」？它的经过一并删除。"),
+        Confirm::Task { id, title, .. } if english => format!("Delete task #{id} “{title}”?"),
+        Confirm::Task { id, title, .. } => format!("删除任务 #{id}「{title}」？"),
+        Confirm::Project { name, tasks, stations, .. } if english => {
+            format!("Remove “{name}” from the board? Its {tasks} tasks, {stations} stations and their history are deleted. The code in the repository is not touched.")
+        }
+        Confirm::Project { name, tasks, stations, .. } => format!("从看板移除「{name}」？会删掉它的 {tasks} 个任务、{stations} 个站和经过。不会动仓库里的代码。"),
+    };
+    let mut bar = div().mx_3().px_2().py_1().rounded(px(4.)).bg(k.danger_bg).flex().items_center().gap_2().child(div().flex_1().text_color(k.danger).child(text));
+    bar = match c {
+        Confirm::Card { .. } => bar.child(button(crate::i18n::text("删除", "Delete").into(), "board-delete-yes", RectId::BoardConfirmYes, true, DeleteChoice::Delete)),
+        Confirm::Task { n, .. } => {
+            let all = if english { format!("Delete with its {n} stations") } else { format!("连同 {n} 个站一起删除") };
+            bar.child(button(all, "board-delete-yes", RectId::BoardConfirmYes, true, DeleteChoice::Delete)).child(button(
+                crate::i18n::text("只删任务，站移到未分组", "Task only, stations to Ungrouped").into(),
+                "board-delete-task-only",
+                RectId::BoardConfirmTaskOnly,
+                false,
+                DeleteChoice::TaskOnly,
+            ))
+        }
+        Confirm::Project { .. } => bar.child(button(crate::i18n::text("移除", "Remove").into(), "board-delete-yes", RectId::BoardConfirmYes, true, DeleteChoice::Delete)),
+    };
+    bar.child(button(crate::i18n::text("取消", "Cancel").into(), "board-delete-no", RectId::BoardConfirmNo, false, DeleteChoice::Cancel)).into_any_element()
+}
+
+/// 「已删除 #12 · 撤销」 under the map while a delete waits out its undo window.
+fn undo_bar(pane: PaneId, label: &str, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
     div()
         .mx_3()
-        .px_2()
+        .mb_2()
+        .px_3()
         .py_1()
-        .rounded(px(4.))
-        .bg(k.danger_bg)
+        .rounded(px(6.))
+        .border_1()
+        .border_color(k.border)
+        .bg(k.raised)
         .flex()
         .items_center()
         .gap_2()
-        .child(div().flex_1().text_color(k.danger).child(match crate::i18n::current() {
-            crate::i18n::Language::English => format!("Delete #{id} “{title}”? Its history goes with it; a task's stations move to Ungrouped."),
-            _ => format!("删除 #{id}「{title}」？它的经过一并删除；任务下的站会移到未分组。"),
-        }))
-        .child(button(crate::i18n::text("删除", "Delete"), "board-delete-yes", true).on_click(cx.listener(move |ws, _, _, cx| ws.board_answer_delete(pane, true, cx))))
-        .child(button(crate::i18n::text("取消", "Cancel"), "board-delete-no", false).on_click(cx.listener(move |ws, _, _, cx| ws.board_answer_delete(pane, false, cx))))
+        .child(div().text_color(k.dim).child(label.to_string()))
+        .child(div().text_color(k.faint).child("·"))
+        .child(
+            div()
+                .id("board-undo")
+                .relative()
+                .children(rects::recorder(RectId::BoardUndo))
+                .text_color(k.accent)
+                .cursor_pointer()
+                .hover(|st| st.underline())
+                .child(crate::i18n::text("撤销", "Undo"))
+                .on_click(cx.listener(move |ws, _, _, cx| ws.board_undo_delete(pane, cx))),
+        )
         .into_any_element()
+}
+
+/// A small red-on-hover delete button (station ×, task line trash).
+fn delete_button(id: SharedString, rect: RectId, glyph: &'static str, k: &Colors) -> gpui::Stateful<gpui::Div> {
+    let danger = k.danger;
+    div()
+        .id(id)
+        .relative()
+        .children(rects::recorder(rect))
+        .flex_none()
+        .size(px(18.))
+        .rounded(px(4.))
+        .flex()
+        .items_center()
+        .justify_center()
+        .text_size(px(11.))
+        .text_color(k.faint)
+        .bg(k.raised)
+        .border_1()
+        .border_color(k.rule)
+        .cursor_pointer()
+        .hover(move |st| st.text_color(danger).border_color(danger))
+        .child(glyph)
 }
 
 /// The inline field when it edits `what`.
@@ -365,9 +445,19 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
         None => line.title.clone(),
     };
     let mut name = div().id(SharedString::from(format!("board-line-name-{}-{}", s.id, line_slot(task)))).w(px(NAME_W)).flex_none().flex().flex_col().overflow_hidden();
+    let mut title_row = div().flex().items_center().gap(px(4.)).child(div().flex_1().min_w_0().font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title));
+    if let Some(t) = task.filter(|t| b.ui.hover_task == Some(*t) && writable(cx)) {
+        let line_title = line.title.clone();
+        title_row = title_row.child(
+            delete_button(SharedString::from(format!("board-line-delete-{t}")), RectId::BoardLineDelete(t), "🗑", k).on_click(cx.listener(move |ws, _, _, cx| {
+                cx.stop_propagation();
+                ws.board_ask_delete(pane, t, line_title.clone(), cx)
+            })),
+        );
+    }
     name = match task.and_then(|t| field_for(b, &Editing::RenameCard(t))) {
         Some(f) => name.child(f),
-        None => name.child(div().font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
+        None => name.child(title_row),
     };
     name = name.child(div().text_size(px(11.)).text_color(k.faint).child(format!("{} · {}/{}", s.name, line.done, line.total)));
     // Progress under the name: green share of done stations.
@@ -375,6 +465,7 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
     let green = hsla(crate::theme::current(cx).ui.done.ring);
     name = name.child(div().mt(px(4.)).w_full().h(px(4.)).rounded_full().bg(with_alpha_h(k.rule, 0.8)).child(div().h_full().w(relative(share)).rounded_full().bg(green)));
     if let Some(t) = task {
+        name = name.on_hover(cx.listener(move |ws, on: &bool, _, cx| ws.board_hover(pane, t, true, *on, cx)));
         // The task's own menu (status, rename, delete), as on a station.
         name = name.on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
             ws.board_open_menu(pane, BoardMenu::Station { id: t, at: e.position }, cx);
@@ -527,6 +618,17 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
         };
         small = small.child(div().flex().items_center().gap(px(3.)).child(div().size(px(6.)).rounded_full().bg(color)).child(agent.clone()));
     }
+    let close = (b.ui.hover_station == Some(id) && writable(cx)).then(|| {
+        let title = st.title.clone();
+        delete_button(SharedString::from(format!("board-station-delete-{id}")), RectId::BoardStationDelete(id), "×", k)
+            .absolute()
+            .top(px(2.))
+            .right(px(STATION_GAP / 2. + 2.))
+            .on_click(cx.listener(move |ws, _, _, cx| {
+                cx.stop_propagation();
+                ws.board_ask_delete(pane, id, title.clone(), cx)
+            }))
+    });
     let title = st.title.clone();
     let tip = st.title.clone();
     let drop_line = k.accent;
@@ -555,6 +657,8 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
         .tooltip(move |_, cx| cx.new(|_| crate::sidebar::tooltip::SidebarTooltip::new(vec![tip.clone()])).into())
         .child(rail)
         .child(body)
+        .children(close)
+        .on_hover(cx.listener(move |ws, on: &bool, _, cx| ws.board_hover(pane, id, false, *on, cx)))
         .on_click(cx.listener(move |ws, _, window, cx| ws.board_select(pane, id, window, cx)))
         .on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| ws.board_open_menu(pane, BoardMenu::Station { id, at: e.position }, cx)))
         .on_drag(DragState { card: id, title }, |d, _, _, cx| cx.new(|_| d.clone()))
@@ -602,7 +706,8 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
             .cursor_pointer()
             .when(checked, |d| d.bg(on_bg))
             .when(danger, |d| d.text_color(k.danger))
-            .hover(move |s| s.bg(hover))
+            // The current status row keeps its own (stronger) background under the pointer.
+            .hover(move |s| s.bg(if checked { on_bg } else { hover }))
             .when_some(dot, |d, c| d.child(div().flex_none().size(px(8.)).rounded_full().bg(c)))
             .child(div().flex_1().whitespace_nowrap().child(label))
             .child(div().flex_none().w(px(12.)).text_color(k.accent).child(if checked { "✓" } else { "" }))
@@ -644,6 +749,9 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
             list = list.child(item(0, crate::i18n::text("改名…", "Rename…").into(), None, false, false).on_click(cx.listener(move |ws, _, window, cx| {
                 ws.board_begin_edit(pane, Editing::RenameProject(id), current.clone(), window, cx)
             })));
+            list = list.child(sep());
+            // A new id (7): 0–6 stay tied to the station menu's actions.
+            list = list.child(item(7, crate::i18n::text("从看板移除…", "Remove from Board…").into(), None, false, true).on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete_project(pane, id, cx))));
             at
         }
     };

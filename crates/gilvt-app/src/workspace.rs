@@ -577,6 +577,7 @@ impl Workspace {
         self.live_pair_closing(id, window, cx);
         let Some(ti) = self.tabs.iter().position(|t| t.tree.contains(id)) else { return };
         if let Some(v) = self.panes.remove(&id) {
+            board::board_pane_removed(&v, cx);
             end_remote_link(&v, cx);
         }
         self.subscriptions.remove(&id);
@@ -625,6 +626,7 @@ impl Workspace {
             self.live_pairs.remove_editor(id);
             self.live_pairs.remove_preview(id);
             if let Some(v) = self.panes.remove(&id) {
+                board::board_pane_removed(&v, cx);
                 end_remote_link(&v, cx);
             }
             self.subscriptions.remove(&id);

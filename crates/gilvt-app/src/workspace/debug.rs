@@ -184,8 +184,10 @@ impl Workspace {
         use crate::board::detail_model::DetailBody;
         let pane = self.board_pane()?;
         let Some(PaneView::Board(b)) = self.panes.get(&pane) else { return None };
-        let state = cx.try_global::<crate::board::BoardState>()?;
-        let snapshot = &state.snapshot;
+        cx.try_global::<crate::board::BoardState>()?;
+        // As drawn: a delete in its undo window is already left out.
+        let visible = b.visible_snapshot(cx);
+        let snapshot = &*visible;
         let model = crate::board::view::model(b, cx);
         let path_of = |id: gilvt_board::ProjectId| snapshot.projects.iter().find(|p| p.id == id).map(|p| p.path.display().to_string()).unwrap_or_default();
         let agents = cx.try_global::<Agents>();
@@ -226,8 +228,17 @@ impl Workspace {
                             stations: l
                                 .stations
                                 .iter()
-                                .map(|s| ds::BoardStationDebug { id: s.id, title: s.title.clone(), status: s.status.as_str(), color_role: s.status.as_str(), agents: station_agents(s.id), rect: rect(RectId::BoardStation(s.id)) })
+                                .map(|s| ds::BoardStationDebug {
+                                    id: s.id,
+                                    title: s.title.clone(),
+                                    status: s.status.as_str(),
+                                    color_role: s.status.as_str(),
+                                    agents: station_agents(s.id),
+                                    rect: rect(RectId::BoardStation(s.id)),
+                                    rect_delete: rect(RectId::BoardStationDelete(s.id)),
+                                })
                                 .collect(),
+                            rect_delete: l.task.and_then(|t| rect(RectId::BoardLineDelete(t))),
                         }
                     })
                     .collect();
@@ -264,6 +275,7 @@ impl Workspace {
                     mark_doing: rect(RectId::BoardDetailMarkDoing),
                     reopen: rect(RectId::BoardDetailReopen),
                     open_review: rect(RectId::BoardDetailReview),
+                    delete: rect(RectId::BoardDetailDelete),
                 },
                 notes_rect: rect(RectId::BoardDetailNotes),
             }
@@ -283,7 +295,15 @@ impl Workspace {
                 rect_pick: rect(RectId::BoardAddProjectPick),
             }
         });
-        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project })
+        let confirm = b.ui.confirm.as_ref().map(|c| ds::BoardConfirmDebug {
+            kind: c.kind(),
+            id: c.id(),
+            rect_yes: rect(RectId::BoardConfirmYes),
+            rect_task_only: rect(RectId::BoardConfirmTaskOnly),
+            rect_no: rect(RectId::BoardConfirmNo),
+        });
+        let undo = b.ui.pending_delete.as_ref().map(|p| ds::BoardUndoDebug { text: p.label.clone(), rect: rect(RectId::BoardUndo) });
+        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo })
     }
 
     /// The editor panes of every tab, in tab then layout order.

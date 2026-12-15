@@ -4,6 +4,9 @@
 pub mod detail_model;
 pub mod detail_view;
 pub mod line_model;
+pub mod pending;
+#[cfg(test)]
+mod pending_tests;
 pub mod progress;
 #[cfg(test)]
 mod line_model_tests;
@@ -63,6 +66,14 @@ pub fn init(cx: &mut App) {
         }
     };
     cx.set_global(state);
+    // A delete still in its undo window is written on quit.
+    cx.on_app_quit(|cx| {
+        for w in crate::workspace::workspaces(cx) {
+            let _ = w.update(cx, |ws, _, cx| ws.board_commit_all_pending(cx));
+        }
+        async {}
+    })
+    .detach();
     cx.spawn(async move |cx| loop {
         cx.background_executor().timer(POLL).await;
         if cx.update(poll).is_err() {
@@ -215,6 +226,15 @@ impl BoardPane {
         Some(d)
     }
 
+    /// The snapshot as the map draws it: with the pending delete (if any) already applied.
+    pub fn visible_snapshot(&self, cx: &App) -> Rc<Snapshot> {
+        let Some(state) = cx.try_global::<BoardState>() else { return Rc::new(Snapshot { projects: Vec::new() }) };
+        match &self.ui.pending_delete {
+            Some(p) => Rc::new(pending::hide(&state.snapshot, &p.op)),
+            None => state.snapshot.clone(),
+        }
+    }
+
     pub fn line_scroll(&self, key: LineKey) -> ScrollHandle {
         self.line_scrolls.borrow_mut().entry(key).or_default().clone()
     }
@@ -230,8 +250,14 @@ pub struct BoardUi {
     /// The station being dragged over the map.
     pub drag: Option<DragState>,
     pub menu: Option<BoardMenu>,
-    /// 删除 asked for this card: the confirm bar shows.
-    pub confirm_delete: Option<(CardId, String)>,
+    /// A delete being asked about: the confirm bar shows.
+    pub confirm: Option<pending::Confirm>,
+    /// The confirmed delete waiting out its undo window (hidden from the map, not yet written).
+    pub pending_delete: Option<pending::PendingDelete>,
+    /// The station under the pointer (its × shows).
+    pub hover_station: Option<CardId>,
+    /// The task line whose name is under the pointer (its trash button shows).
+    pub hover_task: Option<CardId>,
     /// The last edit the board refused (shown above the map until the next edit).
     pub error: Option<String>,
     /// The 「＋ 添加项目」 form, while it is open.

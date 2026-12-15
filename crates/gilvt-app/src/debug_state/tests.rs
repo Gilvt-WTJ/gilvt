@@ -1028,7 +1028,9 @@ fn board_debug() -> BoardDebug {
                     color_role: "doing",
                     agents: vec![BoardStationAgent { agent: "claude".into(), state: "running_tool" }],
                     rect: r(2.0),
+                    rect_delete: r(12.0),
                 }],
+                rect_delete: None,
             }],
         }],
         detail: Some(BoardDetailDebug {
@@ -1036,12 +1038,14 @@ fn board_debug() -> BoardDebug {
             kind: "doing",
             rect: r(3.0),
             live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None }],
-            buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0) },
+            buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0), delete: None },
             notes_rect: r(6.0),
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
         add_project: Some(BoardAddProjectDebug { dir: "/p/new".into(), title: "第一件事".into(), error: Some("目录不存在".into()), rect_dir: r(10.0), rect_title: r(11.0), rect_pick: None }),
+        confirm: Some(BoardConfirmDebug { kind: "task", id: 3, rect_yes: r(13.0), rect_task_only: r(14.0), rect_no: None }),
+        undo: Some(BoardUndoDebug { text: "已删除 #3".into(), rect: r(15.0) }),
     }
 }
 
@@ -1057,11 +1061,14 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["lines"][0]["task"], 3);
     assert_eq!(b["projects"][0]["lines"][0]["rect"], json!([1.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["projects"][0]["lines"][0]["stations"][0], json!({
-        "id": 5, "title": "写测试", "status": "doing", "color_role": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0]
+        "id": 5, "title": "写测试", "status": "doing", "color_role": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0], "rect_delete": [12.0, 10.0, 20.0, 10.0]
     }));
+    assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
+    assert_eq!(b["confirm"], json!({"kind": "task", "id": 3, "rect_yes": [13.0, 10.0, 20.0, 10.0], "rect_task_only": [14.0, 10.0, 20.0, 10.0], "rect_no": null}));
+    assert_eq!(b["undo"], json!({"text": "已删除 #3", "rect": [15.0, 10.0, 20.0, 10.0]}));
     assert_eq!(b["detail"]["kind"], "doing");
     assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null}));
-    assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null}));
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));
