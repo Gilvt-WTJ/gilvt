@@ -351,3 +351,47 @@ impl Board {
         Ok((total > 0).then_some((done, total)))
     }
 }
+
+/// A station whose notes changed since a session last saw them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct NoteUpdate {
+    pub id: CardId,
+    pub title: String,
+    pub notes: String,
+}
+
+/// Stable across gilvt versions (unlike `DefaultHasher`): FNV-1a 64, hex.
+pub(crate) fn notes_hash(notes: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in notes.as_bytes() {
+        h ^= u64::from(*b);
+        h = h.wrapping_mul(0x0000_0100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+impl Board {
+    /// The open (todo / doing) cards linked to this session whose notes differ from what it last saw. Cards with
+    /// empty notes are left out (a cleared note is not news), as is a card it never saw whose notes are empty.
+    pub fn notes_changed_for(&self, agent: &str, session_id: &str) -> Result<Vec<NoteUpdate>, BoardError> {
+        let mut stmt = self.conn.prepare(
+            "SELECT c.id, c.title, c.notes, s.notes_hash FROM cards c
+               LEFT JOIN note_seen s ON s.agent = ?1 AND s.session_id = ?2 AND s.card_id = c.id
+              WHERE c.id IN (SELECT card_id FROM card_sessions WHERE agent = ?1 AND session_id = ?2)
+                AND c.status IN ('todo', 'doing')
+              ORDER BY c.id",
+        )?;
+        let rows = stmt.query_map([agent, session_id], |r| {
+            Ok((r.get::<_, CardId>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (id, title, notes, seen) = row?;
+            if notes.trim().is_empty() || seen.as_deref() == Some(notes_hash(&notes).as_str()) {
+                continue;
+            }
+            out.push(NoteUpdate { id, title, notes });
+        }
+        Ok(out)
+    }
+}

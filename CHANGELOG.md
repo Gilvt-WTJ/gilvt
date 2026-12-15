@@ -7,6 +7,10 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+### Added
+
+- 项目看板：站的备注在 Agent 做到一半时被改了，Agent 在你下一条消息时会自动收到更新后的备注（Claude 与 Codex，只发一次，最多 600 字，超出提示用 `gilvt board show <id>` 看全文）；compact / resume 后的看板摘要里，进行中的站下面也带上备注（每站最多 5 行）。
+
 ## [0.8.0] - 2026-12-15
 
 ### Added

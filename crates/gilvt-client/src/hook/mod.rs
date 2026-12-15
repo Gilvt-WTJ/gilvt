@@ -58,8 +58,8 @@ pub fn run(args: &[String], cfg: &HookConfig) -> ExitCode {
             if let Some(event) = args.get(1).filter(|e| valid_event(e)) {
                 let payload = forward(agent, event, cfg);
                 #[cfg(feature = "board")]
-                if event == "SessionStart" {
-                    print_board_context(agent, payload.as_ref(), cfg);
+                if event == "SessionStart" || event == "UserPromptSubmit" {
+                    print_board_context(agent, event, payload.as_ref(), cfg);
                 }
                 #[cfg(not(feature = "board"))]
                 let _ = payload;
@@ -98,15 +98,21 @@ pub fn hook_request(agent: &str, event: &str, payload: serde_json::Value, pane: 
     Request::Hook { pane, agent: agent.into(), event: event.into(), payload, link, tmux }
 }
 
-/// After the forward: the project board's reminder, the one thing a hook prints (a failed write is ignored).
+/// After the forward: the project board's reminder (SessionStart) or changed notes (UserPromptSubmit), the one
+/// thing a hook prints (a failed write is ignored).
 #[cfg(feature = "board")]
-fn print_board_context(agent: &str, payload: Option<&serde_json::Value>, cfg: &HookConfig) {
+fn print_board_context(agent: &str, event: &str, payload: Option<&serde_json::Value>, cfg: &HookConfig) {
     let Some(payload) = payload else { return };
     if cfg.remote || !board_context::inject_enabled() {
         return;
     }
     let path = cfg.state_dir.as_ref().map(|d| d.join("board.db")).unwrap_or_else(gilvt_board::default_path);
-    if let Some(line) = board_context::context_output(agent, payload, cfg, &path, true) {
+    let line = if event == "SessionStart" {
+        board_context::context_output(agent, payload, cfg, &path, true)
+    } else {
+        board_context::prompt_output(agent, payload, cfg, &path, true)
+    };
+    if let Some(line) = line {
         let mut out = std::io::stdout().lock();
         let _ = writeln!(out, "{line}").and_then(|()| out.flush());
     }

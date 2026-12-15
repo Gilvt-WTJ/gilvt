@@ -105,6 +105,34 @@ impl Board {
         tx.commit()?;
         Ok(applied)
     }
+
+    /// Records that this session has now seen the current notes of `cards` (unknown ids are skipped).
+    pub fn mark_notes_seen(&mut self, agent: &str, session_id: &str, cards: &[CardId]) -> Result<(), BoardError> {
+        if self.access() == Access::ReadOnlyNewer {
+            return Err(BoardError::NewerVersion);
+        }
+        if cards.is_empty() {
+            return Ok(());
+        }
+        let tx = self.conn.transaction_with_behavior(TransactionBehavior::Immediate)?;
+        let s = SessionRef { agent: agent.into(), session_id: session_id.into() };
+        for id in cards {
+            mark_seen(&tx, *id, &s, crate::timefmt::now_unix())?;
+        }
+        tx.commit()?;
+        Ok(())
+    }
+}
+
+fn mark_seen(tx: &Transaction, card: CardId, s: &SessionRef, now: i64) -> Result<(), BoardError> {
+    let notes: Option<String> = tx.query_row("SELECT notes FROM cards WHERE id = ?1", [card], |r| r.get(0)).optional()?;
+    let Some(notes) = notes else { return Ok(()) };
+    tx.execute(
+        "INSERT INTO note_seen (agent, session_id, card_id, notes_hash, at) VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (agent, session_id, card_id) DO UPDATE SET notes_hash = excluded.notes_hash, at = excluded.at",
+        params![s.agent, s.session_id, card, crate::query::notes_hash(&notes), now],
+    )?;
+    Ok(())
 }
 
 struct CardRow {
@@ -166,6 +194,10 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             if let Some(role) = role {
                 add_link(tx, *id, by, role, now)?;
             }
+            // Starting a station is reading it: its notes are not news to this session afterwards.
+            if let (Status::Doing, Some(s)) = (status, by) {
+                mark_seen(tx, *id, s, now)?;
+            }
             Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::Note { id, text } => {
@@ -203,6 +235,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             tx.execute("UPDATE cards SET parent_id = NULL WHERE parent_id = ?1", [id])?;
             tx.execute("DELETE FROM events WHERE card_id = ?1", [id])?;
             tx.execute("DELETE FROM card_sessions WHERE card_id = ?1", [id])?;
+            tx.execute("DELETE FROM note_seen WHERE card_id = ?1", [id])?;
             tx.execute("DELETE FROM cards WHERE id = ?1", [id])?;
             Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
@@ -219,6 +252,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
                 "DELETE FROM card_sessions WHERE card_id IN (SELECT id FROM cards WHERE id = ?1 OR parent_id = ?1)",
                 [id],
             )?;
+            tx.execute("DELETE FROM note_seen WHERE card_id IN (SELECT id FROM cards WHERE id = ?1 OR parent_id = ?1)", [id])?;
             tx.execute("DELETE FROM cards WHERE parent_id = ?1", [id])?;
             tx.execute("DELETE FROM cards WHERE id = ?1", [id])?;
             Ok(Applied { ids, project: c.project, label: None })
@@ -230,6 +264,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             }
             let name: String = tx.query_row("SELECT name FROM projects WHERE id = ?1", [project], |r| r.get(0))?;
             tx.execute("DELETE FROM card_sessions WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?1)", [project])?;
+            tx.execute("DELETE FROM note_seen WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?1)", [project])?;
             tx.execute("DELETE FROM events WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?1)", [project])?;
             tx.execute("DELETE FROM cards WHERE project_id = ?1", [project])?;
             tx.execute("DELETE FROM projects WHERE id = ?1", [project])?;
@@ -239,6 +274,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             let c = card_row(tx, *id)?;
             let by = by.ok_or_else(|| BoardError::Invalid("没有可关联的会话".into()))?;
             add_link(tx, *id, Some(by), "manual", now)?;
+            mark_seen(tx, *id, by, now)?;
             Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::RenameProject { project, name } => {

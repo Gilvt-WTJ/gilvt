@@ -285,7 +285,7 @@ impl Recorder for ClaudeSession {
     fn session_start(&mut self, t: SystemTime, resumed: bool) -> Option<String> {
         let source = if resumed { "resume" } else { "startup" };
         let outputs = self.hook("SessionStart", Some(source), false, json!({"source": source, "model": MODEL}));
-        let context = crate::recorder::additional_context(&outputs)?;
+        let context = crate::recorder::additional_context(&outputs, "SessionStart")?;
         // What Claude Code writes for a SessionStart hook's additionalContext: an attachment record.
         let attachment = json!({
             "type": "hook_additional_context", "content": [context], "hookName": format!("SessionStart:{source}"),
@@ -295,17 +295,25 @@ impl Recorder for ClaudeSession {
         Some(context)
     }
 
-    fn prompt(&mut self, t: SystemTime, text: &str) {
+    fn prompt(&mut self, t: SystemTime, text: &str) -> Option<String> {
         self.prompt_id = Some(uuid_v4());
         self.turn_started = Some(t);
         self.turn_messages = 0;
         self.last_reply.clear();
-        self.hook("UserPromptSubmit", None, true, json!({"prompt": text}));
+        let outputs = self.hook("UserPromptSubmit", None, true, json!({"prompt": text}));
         let record = json!({
             "message": {"role": "user", "content": text}, "permissionMode": "default",
             "origin": {"kind": "human"}, "promptSource": "typed",
         });
         self.user_record(t, record);
+        let context = crate::recorder::additional_context(&outputs, "UserPromptSubmit")?;
+        // Claude Code records a UserPromptSubmit hook's additionalContext as an attachment after the prompt.
+        let attachment = json!({
+            "type": "hook_additional_context", "content": [context], "hookName": "UserPromptSubmit",
+            "toolUseID": anthropic_id("toolu_", 22), "hookEvent": "UserPromptSubmit",
+        });
+        self.record(t, "attachment", json!({"attachment": attachment}));
+        Some(context)
     }
 
     fn tool_start(&mut self, t: SystemTime, tool: &str, input: &Json) -> ToolRef {

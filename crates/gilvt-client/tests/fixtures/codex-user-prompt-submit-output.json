@@ -1,0 +1,7 @@
+{
+ "_note": "Extracted 2026-12-15 from the schema 'user-prompt-submit.command.output' embedded in codex-cli 0.177.4 (strings of the vendored binary). UserPromptSubmitHookSpecificOutputWire: additionalProperties=false, properties {additionalContext: string (default null), hookEventName: const 'UserPromptSubmit'}, required [hookEventName]. Same shape as Claude Code's.",
+ "hookSpecificOutput": {
+  "hookEventName": "UserPromptSubmit",
+  "additionalContext": "[gilvt 项目看板] ..."
+ }
+}

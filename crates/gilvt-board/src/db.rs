@@ -2,7 +2,7 @@ use crate::types::BoardError;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::path::{Path, PathBuf};
 
-const SCHEMA_VERSION: i64 = 2;
+const SCHEMA_VERSION: i64 = 3;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -57,6 +57,25 @@ impl Board {
         match stored_version(&conn)? {
             0 => Ok(None),
             v => Ok(Some(Board { conn, access: if v > SCHEMA_VERSION { Access::ReadOnlyNewer } else { Access::ReadWrite } })),
+        }
+    }
+
+    /// For hooks that record what a session has seen: opens an existing board read-write (migrating an older one)
+    /// but never creates the file. `None` when there is no board yet or it was written by a newer gilvt.
+    pub fn open_existing_for_write(path: &Path) -> Result<Option<Board>, BoardError> {
+        if !path.is_file() {
+            return Ok(None);
+        }
+        let mut conn = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_WRITE | OpenFlags::SQLITE_OPEN_NO_MUTEX)?;
+        conn.busy_timeout(std::time::Duration::from_millis(500))?;
+        conn.pragma_update(None, "foreign_keys", true)?;
+        if stored_version(&conn)? == 0 {
+            return Ok(None);
+        }
+        match migrate(&mut conn) {
+            Ok(Access::ReadWrite) => Ok(Some(Board { conn, access: Access::ReadWrite })),
+            Ok(Access::ReadOnlyNewer) => Ok(None),
+            Err(e) => Err(e.into()),
         }
     }
 
@@ -146,6 +165,9 @@ fn migrate(conn: &mut Connection) -> Result<Access, rusqlite::Error> {
             tx.execute_batch(V2)?;
             mark_renamed_projects(&tx)?;
         }
+        if v < 3 {
+            tx.execute_batch(V3)?;
+        }
         tx.commit()?;
     }
     Ok(Access::ReadWrite)
@@ -198,6 +220,18 @@ const V2: &str = r#"
 ALTER TABLE projects ADD COLUMN name_source TEXT NOT NULL DEFAULT 'dir';
 ALTER TABLE cards ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
 UPDATE meta SET value = '2' WHERE key = 'schema_version';
+"#;
+
+const V3: &str = r#"
+CREATE TABLE note_seen (
+    agent TEXT NOT NULL,
+    session_id TEXT NOT NULL,
+    card_id INTEGER NOT NULL,
+    notes_hash TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    PRIMARY KEY (agent, session_id, card_id)
+);
+UPDATE meta SET value = '3' WHERE key = 'schema_version';
 "#;
 
 /// Projects whose name differs from their directory's were renamed by the user under v1.

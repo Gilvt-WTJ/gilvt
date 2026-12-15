@@ -162,8 +162,8 @@ pub trait Recorder {
     /// SessionStart (`resumed`: `--resume` / `resume`). Returns the context the hooks injected
     /// (`hookSpecificOutput.additionalContext`), already recorded in the transcript.
     fn session_start(&mut self, t: SystemTime, resumed: bool) -> Option<String>;
-    /// A new turn.
-    fn prompt(&mut self, t: SystemTime, text: &str);
+    /// A new turn. Returns the context the UserPromptSubmit hooks injected, already recorded in the transcript.
+    fn prompt(&mut self, t: SystemTime, text: &str) -> Option<String>;
     /// The model calls a tool (PreToolUse).
     fn tool_start(&mut self, t: SystemTime, tool: &str, input: &Json) -> ToolRef;
     /// The call needs approval: the dialog is showing.
@@ -201,11 +201,16 @@ pub trait Recorder {
     fn resume_hint(&self) -> String;
 }
 
-/// The `additionalContext` of the first hook output that is JSON with `hookSpecificOutput.additionalContext`.
-pub fn additional_context(outputs: &[String]) -> Option<String> {
+/// The `additionalContext` of the first hook output that is JSON with `hookSpecificOutput.additionalContext` and,
+/// like the real CLIs require, a `hookEventName` naming this `event`.
+pub fn additional_context(outputs: &[String], event: &str) -> Option<String> {
     outputs.iter().find_map(|o| {
         let v: Json = serde_json::from_str(o.trim()).ok()?;
-        let c = v.get("hookSpecificOutput")?.get("additionalContext")?.as_str()?;
+        let out = v.get("hookSpecificOutput")?;
+        if out.get("hookEventName").and_then(Json::as_str) != Some(event) {
+            return None;
+        }
+        let c = out.get("additionalContext")?.as_str()?;
         (!c.trim().is_empty()).then(|| c.to_string())
     })
 }

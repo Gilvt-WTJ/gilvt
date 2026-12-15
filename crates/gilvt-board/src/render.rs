@@ -1,6 +1,6 @@
 //! Plain-text and JSON renderings of the board, for the CLI, the SessionStart hook and export.
 
-use crate::query::{task_status, CardDetail, CardView, EventView, ProjectView, Snapshot, TaskView};
+use crate::query::{task_status, CardDetail, CardView, EventView, NoteUpdate, ProjectView, Snapshot, TaskView};
 use crate::timefmt::local_iso_minute;
 use crate::{Applied, Board, BoardError, CardId, Op, Status};
 use std::collections::HashMap;
@@ -220,12 +220,70 @@ pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<Stri
     for (c, t) in &items[..shown] {
         let under = t.map(|t| format!("（#{} {}）", t.card.id, t.card.title)).unwrap_or_default();
         lines.push(format!("  {}#{} {}{under}", label(c.status.unwrap_or(Status::Todo)), c.id, c.title));
+        if c.status == Some(Status::Doing) {
+            let notes = c.notes.lines().map(str::trim_end).filter(|l| !l.trim().is_empty());
+            lines.extend(notes.take(SUMMARY_NOTE_LINES).map(|l| format!("      {}", clip_chars(l, SUMMARY_NOTE_WIDTH))));
+        }
     }
     if shown < items.len() {
         lines.push(format!("… 另有 {} 项，运行 gilvt board list 查看", items.len() - shown));
     }
     lines.extend(HINTS.iter().map(|h| h.to_string()));
     Some(lines.join("\n"))
+}
+
+/// Notes shown under a doing card in the SessionStart summary: at most this many lines, each cut to this many
+/// characters.
+const SUMMARY_NOTE_LINES: usize = 5;
+const SUMMARY_NOTE_WIDTH: usize = 120;
+
+/// At most `n` characters (not bytes), with `…` when cut.
+fn clip_chars(s: &str, n: usize) -> String {
+    if s.chars().count() <= n {
+        return s.to_string();
+    }
+    let mut out: String = s.chars().take(n.saturating_sub(1)).collect();
+    out.push('…');
+    out
+}
+
+/// Size limit of [`notes_update_text`], in characters.
+pub const NOTES_UPDATE_MAX_CHARS: usize = 600;
+
+/// What the UserPromptSubmit hook (and the detail panel's button) tells the agent about changed notes. At most
+/// [`NOTES_UPDATE_MAX_CHARS`] characters; a cut text ends with how to read the rest.
+pub fn notes_update_text(updates: &[NoteUpdate]) -> String {
+    let mut lines: Vec<(CardId, String)> = Vec::new();
+    for u in updates {
+        lines.push((u.id, format!("#{} {}", u.id, u.title)));
+        lines.extend(u.notes.lines().map(|l| (u.id, format!("  {}", l.trim_end()))));
+    }
+    let head = "[gilvt 项目看板] 用户更新了你正在做的站的备注：";
+    let full = std::iter::once(head.to_string()).chain(lines.iter().map(|(_, l)| l.clone())).collect::<Vec<_>>().join("\n");
+    if full.chars().count() <= NOTES_UPDATE_MAX_CHARS {
+        return full;
+    }
+    let tail = |id: CardId| format!("\n…（已截断，运行 gilvt board show {id} 看全文）");
+    // Room for the longest possible tail (ids are at most 19 digits).
+    let room = NOTES_UPDATE_MAX_CHARS - tail(i64::MAX).chars().count();
+    let mut out = head.to_string();
+    let mut used = out.chars().count();
+    for (id, line) in &lines {
+        let len = 1 + line.chars().count();
+        if used + len > room {
+            let rest = room.saturating_sub(used + 1);
+            if rest > 0 {
+                out.push('\n');
+                out.extend(line.chars().take(rest));
+            }
+            out.push_str(&tail(*id));
+            return out;
+        }
+        out.push('\n');
+        out.push_str(line);
+        used += len;
+    }
+    out
 }
 
 fn mark(s: Status) -> &'static str {

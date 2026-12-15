@@ -596,7 +596,9 @@ impl<R: Recorder, I: Io> Engine<R, I> {
         self.turn_prompt = text.to_string();
         self.answer.clear();
         let now = self.io.now();
-        self.rec.prompt(now, text);
+        if let Some(context) = self.rec.prompt(now, text) {
+            self.io.write(&tui::prompt_context(&context));
+        }
         self.in_turn = true;
         self.set_title(Some(text));
     }

@@ -52,6 +52,29 @@ pub fn session_start_context(context: &str) -> String {
     format!("  ⎿ SessionStart 注入：{}\n", first_line(first, 100))
 }
 
+/// A UserPromptSubmit hook's additionalContext, every line (up to 30), so GUI cases can assert on it.
+pub fn prompt_context(context: &str) -> String {
+    const MAX_LINES: usize = 30;
+    let mut out = String::new();
+    for (i, line) in context.lines().take(MAX_LINES).enumerate() {
+        out.push_str(if i == 0 { "  ⎿ UserPromptSubmit 注入：" } else { "    " });
+        out.push_str(&first_line_raw(line, 200));
+        out.push('\n');
+    }
+    if context.lines().count() > MAX_LINES {
+        out.push_str("    …\n");
+    }
+    out
+}
+
+/// `line` cut to `max` characters, leading blanks kept.
+fn first_line_raw(line: &str, max: usize) -> String {
+    match line.char_indices().nth(max) {
+        Some((at, _)) => format!("{}…", &line[..at]),
+        None => line.to_string(),
+    }
+}
+
 pub fn reply(text: &str) -> String {
     let mut out = String::new();
     for (i, line) in text.lines().enumerate() {

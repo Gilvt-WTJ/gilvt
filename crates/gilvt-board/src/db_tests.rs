@@ -11,7 +11,7 @@ fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
 }
 
 #[test]
-fn fresh_db_has_schema_v2() {
+fn fresh_db_has_schema_v3() {
     let dir = tempfile::tempdir().unwrap();
     let path = db_path(&dir);
     let (board, opened) = Board::open(&path).unwrap();
@@ -21,7 +21,7 @@ fn fresh_db_has_schema_v2() {
 
     let conn = Connection::open(&path).unwrap();
     let v: String = conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, "2");
+    assert_eq!(v, "3");
     let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
     assert_eq!(table_columns(&conn, "meta"), ["key", "value"]);
@@ -52,7 +52,7 @@ fn newer_schema_opens_read_only() {
     let dir = tempfile::tempdir().unwrap();
     let path = db_path(&dir);
     drop(Board::open(&path).unwrap());
-    Connection::open(&path).unwrap().execute("UPDATE meta SET value='3' WHERE key='schema_version'", []).unwrap();
+    Connection::open(&path).unwrap().execute("UPDATE meta SET value='4' WHERE key='schema_version'", []).unwrap();
 
     let (board, opened) = Board::open(&path).unwrap();
     assert_eq!(opened, Opened::Existing);
@@ -138,7 +138,7 @@ fn migrates_v1_to_v2() {
     assert_eq!(opened, Opened::Existing);
     assert_eq!(board.access(), Access::ReadWrite);
     let v: String = board.conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, "2");
+    assert_eq!(v, "3");
     let snap = board.snapshot().unwrap();
     assert_eq!(snap.projects[0].name_source, crate::NameSource::Dir);
     assert_eq!(snap.projects[1].name_source, crate::NameSource::User);
@@ -149,4 +149,38 @@ fn migrates_v1_to_v2() {
     // A second open is a no-op.
     let (board, _) = Board::open(&path).unwrap();
     assert_eq!(board.snapshot().unwrap().projects[1].name_source, crate::NameSource::User);
+}
+
+#[test]
+fn migrates_v2_to_v3() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(crate::db::V1).unwrap();
+        conn.execute_batch(
+            "ALTER TABLE projects ADD COLUMN name_source TEXT NOT NULL DEFAULT 'dir';
+             ALTER TABLE cards ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+             UPDATE meta SET value = '2' WHERE key = 'schema_version';
+             INSERT INTO projects (id, path, name, color, \"order\", created_at) VALUES (1, '/x/alpha', 'alpha', NULL, 1000, 1);
+             INSERT INTO cards (id, project_id, parent_id, kind, title, status, notes, \"order\", created_at, updated_at)
+               VALUES (1, 1, NULL, 'change', 'a', 'doing', 'n', 1000, 1, 1);",
+        )
+        .unwrap();
+    }
+    // A hook's write-open migrates too, and never creates a missing board.
+    assert!(Board::open_existing_for_write(&dir.path().join("none.db")).unwrap().is_none());
+    assert!(!dir.path().join("none.db").exists());
+    let board = Board::open_existing_for_write(&path).unwrap().unwrap();
+    let v: String = board.conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, "3");
+    assert_eq!(table_columns(&board.conn, "note_seen"), ["agent", "session_id", "card_id", "notes_hash", "at"]);
+    assert_eq!(board.snapshot().unwrap().projects[0].loose[0].notes, "n");
+    drop(board);
+    let (board, opened) = Board::open(&path).unwrap();
+    assert_eq!((opened, board.access()), (Opened::Existing, Access::ReadWrite));
+    // A newer board is not opened for writing.
+    board.conn.execute("UPDATE meta SET value='999' WHERE key='schema_version'", []).unwrap();
+    drop(board);
+    assert!(Board::open_existing_for_write(&path).unwrap().is_none());
 }

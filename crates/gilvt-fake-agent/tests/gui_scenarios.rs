@@ -517,3 +517,26 @@ fn session_start_context_is_shown() {
         assert!(!run(&scenario, vec![], Opts::default()).text().contains("SessionStart 注入"), "{agent}");
     }
 }
+
+#[test]
+fn prompt_submit_context_is_shown() {
+    let json = r#"{"hookSpecificOutput":{"hookEventName":"UserPromptSubmit","additionalContext":"[gilvt 项目看板] 用户更新了你正在做的站的备注：\n#14 数据层\n  用 sqlite"}}"#;
+    let quiet = "[[step]]\nprompt = \"p\"\n[[step]]\nreply = \"r\"\n[[step]]\nidle = true";
+    for agent in ["claude", "codex"] {
+        let scenario = Scenario::parse("ctx", &format!("agent = \"{agent}\"\n{quiet}")).unwrap();
+        let mut setup = common::Setup::new();
+        setup.hook_stdout = Some(json.to_string());
+        let r = common::run_in(setup, &scenario, vec![], Opts::default());
+        let screen = r.text();
+        assert!(
+            screen.contains("⎿ UserPromptSubmit 注入：[gilvt 项目看板] 用户更新了你正在做的站的备注：\n    #14 数据层\n      用 sqlite\n"),
+            "{agent}: {screen}"
+        );
+        // Only the event the output names: not drawn as SessionStart's.
+        assert!(!screen.contains("SessionStart 注入"), "{agent}: {screen}");
+        let transcript = std::fs::read_to_string(&r.transcript).unwrap();
+        assert!(transcript.contains("用 sqlite"), "{agent}: recorded in the transcript");
+        ends_idle(&r);
+        assert!(!run(&scenario, vec![], Opts::default()).text().contains("UserPromptSubmit 注入"), "{agent}");
+    }
+}

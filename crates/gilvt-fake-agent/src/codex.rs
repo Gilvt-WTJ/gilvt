@@ -154,20 +154,20 @@ impl Recorder for CodexSession {
         }
         let source = if resumed { "resume" } else { "startup" };
         let outputs = self.hook("SessionStart", Some(source), json!({"source": source}));
-        let context = crate::recorder::additional_context(&outputs)?;
+        let context = crate::recorder::additional_context(&outputs, "SessionStart")?;
         // Codex adds a hook's additionalContext to the conversation as a developer message.
         let message = json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": context}]});
         self.line(t, "response_item", message);
         Some(context)
     }
 
-    fn prompt(&mut self, t: SystemTime, text: &str) {
+    fn prompt(&mut self, t: SystemTime, text: &str) -> Option<String> {
         let turn = uuid_v7(t);
         self.turn_id = Some(turn.clone());
         self.turn_started = Some(t);
         self.prompt = text.to_string();
         self.last_reply = None;
-        self.hook("UserPromptSubmit", None, json!({"prompt": text}));
+        let outputs = self.hook("UserPromptSubmit", None, json!({"prompt": text}));
         let started = json!({
             "type": "task_started", "turn_id": turn, "started_at": unix_secs(t), "model_context_window": CONTEXT_WINDOW,
             "collaboration_mode_kind": "default",
@@ -186,6 +186,11 @@ impl Recorder for CodexSession {
         let user = json!({"type": "user_message", "message": text, "images": [], "local_images": [], "audio": [],
             "local_audio": [], "text_elements": []});
         self.line(t, "event_msg", user);
+        let context = crate::recorder::additional_context(&outputs, "UserPromptSubmit")?;
+        // Like SessionStart's: a developer message in the conversation.
+        let message = json!({"type": "message", "role": "developer", "content": [{"type": "input_text", "text": context}]});
+        self.line(t, "response_item", message);
+        Some(context)
     }
 
     fn tool_start(&mut self, t: SystemTime, tool: &str, input: &Json) -> ToolRef {

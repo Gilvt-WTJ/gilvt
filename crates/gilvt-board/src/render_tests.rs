@@ -166,3 +166,19 @@ fn applied_text_messages() {
     let name = b.snapshot().unwrap().projects[0].name.clone();
     assert_eq!(text_of(&mut b, Op::DeleteProject { project }), format!("已从看板移除项目「{name}」"));
 }
+
+#[test]
+fn summary_has_doing_notes() {
+    let (_d, mut b) = new_board();
+    let doing = add_change(&mut b, None, "进行中的站");
+    let todo = add_change(&mut b, None, "待做的站");
+    set(&mut b, doing, Status::Doing);
+    let long = "长".repeat(200);
+    let notes = format!("第一行\n\n{long}\n三\n四\n五\n六");
+    b.apply(&Op::SetNotes { id: doing, text: notes }, None, 11).unwrap();
+    b.apply(&Op::SetNotes { id: todo, text: "不显示".into() }, None, 11).unwrap();
+    let s = summary(&b.snapshot().unwrap(), &proj(), 15).unwrap();
+    let want = format!("  进行中  #{doing} 进行中的站\n      第一行\n      {}…\n      三\n      四\n      五\n  待做    #{todo}", "长".repeat(119));
+    assert!(s.contains(&want), "{s}");
+    assert!(!s.contains("六") && !s.contains("不显示"), "{s}");
+}
