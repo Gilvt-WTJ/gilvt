@@ -4,12 +4,12 @@ use std::path::{Path, PathBuf};
 use gilvt_board::{CardView, Kind, NameSource, ProjectView, Snapshot, Status, TaskView};
 use gpui::Hsla;
 
-use super::v2_model::{build, columns, loose_key, short_path, AgentDisplay, Filter, V2Ui};
+use super::v2_model::{build, date, excerpt, sub, columns, loose_key, short_path, AgentDisplay, Filter, V2Ui};
 
 const ACCENTS: [Hsla; 2] = [Hsla { h: 0.6, s: 0.7, l: 0.5, a: 1.0 }, Hsla { h: 0.1, s: 0.7, l: 0.5, a: 1.0 }];
 
 fn card(id: i64, kind: Kind, status: Option<Status>) -> CardView {
-    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0 }
+    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0, conclusion: None, doing_since: None }
 }
 
 fn st(id: i64, status: Status, at: i64) -> CardView {
@@ -33,7 +33,7 @@ fn no_agents(_: i64) -> Vec<(String, AgentDisplay)> {
 }
 
 fn run(snap: &Snapshot, filter: Filter, expanded: &HashSet<i64>, show_dropped: bool) -> super::v2_model::BoardV2 {
-    let ui = V2Ui { show_dropped, expanded_done: expanded, home: Some(Path::new("/home/u")) };
+    let ui = V2Ui { show_dropped, expanded_done: expanded, home: Some(Path::new("/home/u")), now: 0 };
     build(snap, filter, &ui, &no_agents, &ACCENTS)
 }
 
@@ -146,4 +146,38 @@ fn empty_snapshot() {
     assert!(m.doing.is_empty() && m.projects.is_empty());
     let m = run(&Snapshot { projects: vec![project(1, vec![], vec![])] }, Filter::All, &HashSet::new(), false);
     assert!(m.projects[0].tasks.is_empty());
+}
+
+#[test]
+fn excerpt_cuts_by_chars() {
+    let long = "结".repeat(45);
+    let e = excerpt(&long, 40);
+    assert_eq!(e.chars().count(), 41);
+    assert!(e.ends_with('…'));
+    assert_eq!(excerpt("短 结论\n第二行", 40), "短 结论 第二行");
+}
+
+#[test]
+fn dates_are_local() {
+    let at = 1_765_800_000; // 2025-12-15 around noon UTC
+    let lt = crate::launcher::sessions_model::time::local(std::time::UNIX_EPOCH + std::time::Duration::from_secs(at as u64));
+    let d = date(at, at);
+    assert!(d.contains(&lt.day.to_string()) && d.contains(&lt.month.to_string()) || d.contains(&format!(" {}", lt.day)), "{d}");
+    assert!(!d.contains(&lt.year.to_string()), "same year: no year");
+    assert!(date(at, at + 400 * 86_400).contains(&lt.year.to_string()), "other year shows it");
+}
+
+#[test]
+fn station_sub_lines() {
+    let agent = vec![("claude".to_string(), AgentDisplay::Running)];
+    let doing = CardView { doing_since: Some(100), ..st(1, Status::Doing, 0) };
+    let s = sub(&doing, &agent, 100 + 300);
+    assert!(s.starts_with(&format!("{} · claude · ", crate::i18n::text("进行中", "In progress"))), "{s}");
+    let concl = CardView { conclusion: Some("结".repeat(50)), ..st(2, Status::Done, 1_765_800_000) };
+    let s = sub(&concl, &agent, 1_765_800_000);
+    assert!(s.starts_with(&format!("{}… · claude · ", "结".repeat(40))), "{s}");
+    let bare = CardView { doing_since: Some(1_765_800_000 - 600), ..st(3, Status::Done, 1_765_800_000) };
+    let s = sub(&bare, &[], 1_765_800_000);
+    assert_eq!(s.matches(" · ").count(), 1, "date · took: {s}");
+    assert_eq!(sub(&st(4, Status::Todo, 0), &[], 0), crate::i18n::text("待做", "To do"));
 }

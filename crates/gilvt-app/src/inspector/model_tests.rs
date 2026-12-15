@@ -262,7 +262,7 @@ mod board_row_tests {
 
     fn card(id: i64, kind: Kind, status: Option<Status>, linked_at: Option<i64>) -> CardView {
         let sessions = linked_at.map(|at| vec![LinkView { session: me(), role: "started".into(), at }]).unwrap_or_default();
-        CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions, updated_at: 0, unread: false, last_event_at: 0 }
+        CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions, updated_at: 0, unread: false, last_event_at: 0, conclusion: None, doing_since: None }
     }
 
     fn snapshot(changes: Vec<CardView>, loose: Vec<CardView>) -> Snapshot {

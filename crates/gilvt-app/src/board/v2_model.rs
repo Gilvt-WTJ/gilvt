@@ -104,6 +104,8 @@ pub struct V2Ui<'a> {
     pub expanded_done: &'a HashSet<CardId>,
     /// `$HOME`, replaced by `~` in paths.
     pub home: Option<&'a Path>,
+    /// The current unix time (for 用时 of doing stations).
+    pub now: i64,
 }
 
 /// The key of project `p`'s 未分组 card in `expanded_done` (card ids are positive).
@@ -186,7 +188,7 @@ pub fn build(snap: &Snapshot, filter: Filter, ui: &V2Ui, agents: &dyn Fn(CardId)
                 }
             }
             let key = task.unwrap_or_else(|| loose_key(p.id));
-            let row = |c: &CardView| StationRow { id: c.id, title: c.title.clone(), status: c.status.unwrap_or(Status::Todo), sub: sub(c, &agents(c.id)), unread: c.unread && c.status == Some(Status::Done), agents: agents(c.id) };
+            let row = |c: &CardView| StationRow { id: c.id, title: c.title.clone(), status: c.status.unwrap_or(Status::Todo), sub: sub(c, &agents(c.id), ui.now), unread: c.unread && c.status == Some(Status::Done), agents: agents(c.id) };
             let done_stations = changes.iter().filter(|c| c.status == Some(Status::Done)).map(row).collect();
             let open_stations = changes.iter().filter(shown).filter(|c| c.status != Some(Status::Done)).map(row).collect();
             let expanded = filter == Filter::Unread || ui.expanded_done.contains(&key);
@@ -231,20 +233,34 @@ fn all_changes(p: &ProjectView, show_dropped: bool) -> Vec<&CardView> {
     groups(p, show_dropped).into_iter().flat_map(|(_, _, cs)| cs.iter()).filter(|c| c.status != Some(Status::Dropped)).collect()
 }
 
-/// A station row's small line: 「进行中 · agent」, 「agent · date」 for done, 「待做」, 「已放弃」.
-fn sub(c: &CardView, agents: &[(String, AgentDisplay)]) -> String {
+/// A station row's small line (spec §2): doing 「进行中 · agent · 用时」; done 「结论前 40 字 · agent · 日期」, or
+/// 「日期 · 用时」 without a conclusion; todo 「待做」; dropped 「已放弃」.
+pub(crate) fn sub(c: &CardView, agents: &[(String, AgentDisplay)], now: i64) -> String {
     let agent = agents.first().map(|(a, _)| a.clone()).or_else(|| c.sessions.last().map(|l| l.session.agent.clone()));
+    let took = |from: i64, to: i64| (to > from).then(|| crate::sidebar::model::duration_label(std::time::Duration::from_secs((to - from) as u64)));
     let mut parts: Vec<String> = Vec::new();
     match c.status.unwrap_or(Status::Todo) {
         Status::Doing => {
             parts.push(crate::i18n::text("进行中", "In progress").into());
             parts.extend(agent);
+            parts.extend(c.doing_since.and_then(|s| took(s, now)));
         }
         Status::Done => {
-            parts.extend(agent);
             let at = c.last_event_at.max(c.updated_at);
-            if at > 0 {
-                parts.push(date(at));
+            match c.conclusion.as_deref().map(str::trim).filter(|t| !t.is_empty()) {
+                Some(text) => {
+                    parts.push(excerpt(text, 40));
+                    parts.extend(agent);
+                    if at > 0 {
+                        parts.push(date(at, now));
+                    }
+                }
+                None => {
+                    if at > 0 {
+                        parts.push(date(at, now));
+                    }
+                    parts.extend(c.doing_since.and_then(|s| took(s, at)));
+                }
             }
         }
         Status::Todo => parts.push(crate::i18n::text("待做", "To do").into()),
@@ -253,16 +269,29 @@ fn sub(c: &CardView, agents: &[(String, AgentDisplay)]) -> String {
     parts.join(" · ")
 }
 
-/// `MM-DD` (UTC) of a unix time.
-fn date(at: i64) -> String {
-    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
-    let z = at.div_euclid(86_400) + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    format!("{m:02}-{d:02}")
+/// The first `n` characters of `text` on one line, with 「…」 when cut.
+pub(crate) fn excerpt(text: &str, n: usize) -> String {
+    let flat: String = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if flat.chars().count() <= n {
+        return flat;
+    }
+    let mut cut: String = flat.chars().take(n).collect();
+    cut.push('…');
+    cut
+}
+
+/// The local date of unix time `at`, seen at `now`: 「12 月 15 日」 (this year), 「2025 年 12 月 30 日」.
+pub(crate) fn date(at: i64, now: i64) -> String {
+    use crate::launcher::sessions_model::time::local;
+    let sys = |t: i64| std::time::UNIX_EPOCH + std::time::Duration::from_secs(t.max(0) as u64);
+    let (t, n) = (local(sys(at)), local(sys(now)));
+    let english = crate::i18n::current() == crate::i18n::Language::English;
+    const MONTHS: [&str; 12] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+    let month = MONTHS.get(t.month.saturating_sub(1) as usize).copied().unwrap_or("");
+    match (t.year == n.year, english) {
+        (true, true) => format!("{month} {}", t.day),
+        (true, false) => format!("{} 月 {} 日", t.month, t.day),
+        (false, true) => format!("{month} {}, {}", t.day, t.year),
+        (false, false) => format!("{} 年 {} 月 {} 日", t.year, t.month, t.day),
+    }
 }

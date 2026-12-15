@@ -11,7 +11,7 @@ use super::BoardUi;
 const ACCENTS: [Hsla; 1] = [Hsla { h: 0.6, s: 0.7, l: 0.5, a: 1.0 }];
 
 fn card(id: i64, kind: Kind, status: Option<Status>) -> CardView {
-    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0 }
+    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0, conclusion: None, doing_since: None }
 }
 
 fn change(id: i64) -> CardView {

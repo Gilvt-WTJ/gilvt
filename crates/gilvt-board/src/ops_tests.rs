@@ -447,3 +447,18 @@ fn new_project_takes_readme_name() {
     let p = &b.snapshot().unwrap().projects[0];
     assert_eq!((p.name.as_str(), p.name_source), ("Gilvt 终端", crate::NameSource::Readme));
 }
+
+#[test]
+fn snapshot_has_conclusion_and_doing_since() {
+    let (_d, mut b) = new_board();
+    let id = add_change(&mut b, None, "c");
+    let card = |b: &Board| b.snapshot().unwrap().projects[0].loose[0].clone();
+    assert_eq!((card(&b).conclusion, card(&b).doing_since), (None, None));
+    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None, by_user: false }, None, 5).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Todo, note: None, by_user: false }, None, 6).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None, by_user: false }, None, 7).unwrap();
+    assert_eq!(card(&b).doing_since, Some(7), "the last start");
+    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("定了".into()), by_user: false }, None, 9).unwrap();
+    b.apply(&Op::SetNotes { id, text: "备注".into() }, None, 10).unwrap();
+    assert_eq!(card(&b).conclusion.as_deref(), Some("定了"), "done text only, not notes");
+}

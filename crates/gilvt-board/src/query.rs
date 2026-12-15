@@ -24,6 +24,10 @@ pub struct CardView {
     pub unread: bool,
     /// Time of its newest event (0 when it has none).
     pub last_event_at: i64,
+    /// Text of its last non-empty `done` event.
+    pub conclusion: Option<String>,
+    /// Time of its last transition into doing (`started` event).
+    pub doing_since: Option<i64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -171,6 +175,20 @@ fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
                 last_event.insert(card, at);
             }
         }
+        let mut conclusion: HashMap<CardId, String> = HashMap::new();
+        let mut doing_since: HashMap<CardId, i64> = HashMap::new();
+        {
+            let mut stmt = tx.prepare("SELECT card_id, at, kind, text FROM events WHERE kind IN ('done', 'started') ORDER BY at, id")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?)))?;
+            for row in rows {
+                let (card, at, kind, text) = row?;
+                if kind == "started" {
+                    doing_since.insert(card, at);
+                } else if !text.is_empty() {
+                    conclusion.insert(card, text);
+                }
+            }
+        }
         // (project, parent, view) in display order.
         let mut cards: Vec<(ProjectId, Option<CardId>, CardView)> = Vec::new();
         {
@@ -208,6 +226,8 @@ fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
                     updated_at,
                     unread,
                     last_event_at: last_event.get(&id).copied().unwrap_or(0),
+                    conclusion: conclusion.remove(&id),
+                    doing_since: doing_since.get(&id).copied(),
                 }));
             }
         }

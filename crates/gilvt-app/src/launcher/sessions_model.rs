@@ -4,7 +4,7 @@
 //! sizes. `sessions_view` draws the list and acts on it.
 
 mod select;
-mod time;
+pub mod time;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
