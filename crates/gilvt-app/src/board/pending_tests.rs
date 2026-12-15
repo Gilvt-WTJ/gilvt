@@ -1,10 +1,10 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use gilvt_board::{CardView, Kind, Op, ProjectView, SessionRef, Snapshot, Status, TaskView};
+use gilvt_board::{CardView, Kind, Op, ProjectView, Snapshot, Status, TaskView};
 use gpui::Hsla;
 
-use super::line_model::{build, AgentDot};
+use super::v2_model::{build, AgentDisplay, Filter, V2Ui};
 use super::pending::{hide, place, Confirm, DeleteChoice, PendingDelete};
 use super::BoardUi;
 
@@ -26,8 +26,10 @@ fn project(id: i64, tasks: Vec<TaskView>, loose: Vec<CardView>) -> ProjectView {
     ProjectView { id, name: format!("p{id}"), path: PathBuf::from(format!("/p{id}")), name_source: gilvt_board::NameSource::Dir, color: None, missing: false, tasks, loose }
 }
 
-fn none(_: &SessionRef) -> Option<AgentDot> {
-    None
+fn v2(s: &Snapshot) -> super::v2_model::BoardV2 {
+    let expanded = std::collections::HashSet::new();
+    let none = |_: i64| -> Vec<(String, AgentDisplay)> { Vec::new() };
+    build(s, Filter::All, &V2Ui { show_dropped: false, expanded_done: &expanded, home: None, now: 0 }, &none, &ACCENTS)
 }
 
 fn snap() -> Snapshot {
@@ -41,19 +43,19 @@ fn pending(op: Op) -> PendingDelete {
 #[test]
 fn pending_hides_card_and_children() {
     let s = snap();
-    let m = build(&hide(&s, &Op::DeleteTree { id: 1 }), None, false, &none, &ACCENTS);
-    assert!(m.projects[0].lines.is_empty(), "the task's line is gone with its stations");
+    let m = v2(&hide(&s, &Op::DeleteTree { id: 1 }));
+    assert!(m.projects[0].tasks.is_empty(), "the task's card is gone with its stations");
 
-    let m = build(&hide(&s, &Op::Delete { id: 2 }), None, false, &none, &ACCENTS);
-    assert_eq!(m.projects[0].lines[0].stations.iter().map(|s| s.id).collect::<Vec<_>>(), [3], "only one station less");
+    let m = v2(&hide(&s, &Op::Delete { id: 2 }));
+    assert_eq!(m.projects[0].tasks[0].open_stations.iter().map(|s| s.id).collect::<Vec<_>>(), [3], "only one station less");
 
-    let m = build(&hide(&s, &Op::Delete { id: 1 }), None, false, &none, &ACCENTS);
-    let lines = &m.projects[0].lines;
-    assert_eq!(lines.len(), 1);
-    assert_eq!(lines[0].task, None, "task only: its stations move to 未分组");
-    assert_eq!(lines[0].stations.len(), 2);
+    let m = v2(&hide(&s, &Op::Delete { id: 1 }));
+    let tasks = &m.projects[0].tasks;
+    assert_eq!(tasks.len(), 1);
+    assert_eq!(tasks[0].id, None, "task only: its stations move to 未分组");
+    assert_eq!(tasks[0].open_stations.len(), 2);
 
-    let m = build(&hide(&s, &Op::DeleteProject { project: 1 }), None, false, &none, &ACCENTS);
+    let m = v2(&hide(&s, &Op::DeleteProject { project: 1 }));
     assert_eq!(m.projects.iter().map(|p| p.id).collect::<Vec<_>>(), [2]);
 }
 

@@ -1030,11 +1030,15 @@ fn board_debug() -> BoardDebug {
                     agents: vec![BoardStationAgent { agent: "claude".into(), state: "running_tool" }],
                     rect: r(2.0),
                     rect_delete: r(12.0),
+                    unread: false,
                 }],
                 rect_delete: None,
                 rect_name: r(16.0),
             }],
             rect: r(17.0),
+            name_source: "readme",
+            tasks: vec![BoardTaskDebug { task: Some(3), title: "board".into(), rect: r(1.0), rect_toggle_done: r(19.0), expanded: true, unread: 1 }],
+            done_tasks: BoardDoneTasksDebug { open: false, rect_toggle: r(20.0), items: vec![BoardDoneTaskDebug { task: 8, title: "旧任务".into(), rect: None }] },
         }],
         detail: Some(BoardDetailDebug {
             id: 5,
@@ -1050,6 +1054,7 @@ fn board_debug() -> BoardDebug {
         confirm: Some(BoardConfirmDebug { kind: "task", id: 3, rect_yes: r(13.0), rect_task_only: r(14.0), rect_no: None }),
         undo: Some(BoardUndoDebug { text: "已删除 #3".into(), rect: r(15.0) }),
         menu: Some(BoardMenuDebug { kind: "project", id: 2, items: vec![BoardMenuItemDebug { id: 7, label: "从看板移除…".into(), rect: r(18.0) }] }),
+        doing: vec![BoardDoingDebug { station: 5, project: "/p/gilvt".into(), task: Some(3), title: "写测试".into(), rect: r(21.0), rect_jump: None }],
     }
 }
 
@@ -1065,8 +1070,12 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["lines"][0]["task"], 3);
     assert_eq!(b["projects"][0]["lines"][0]["rect"], json!([1.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["projects"][0]["lines"][0]["stations"][0], json!({
-        "id": 5, "title": "写测试", "status": "doing", "color_role": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0], "rect_delete": [12.0, 10.0, 20.0, 10.0]
+        "id": 5, "title": "写测试", "status": "doing", "color_role": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0], "rect_delete": [12.0, 10.0, 20.0, 10.0], "unread": false
     }));
+    assert_eq!(b["projects"][0]["name_source"], "readme");
+    assert_eq!(b["projects"][0]["tasks"][0], json!({"task": 3, "title": "board", "rect": [1.0, 10.0, 20.0, 10.0], "rect_toggle_done": [19.0, 10.0, 20.0, 10.0], "expanded": true, "unread": 1}));
+    assert_eq!(b["projects"][0]["done_tasks"], json!({"open": false, "rect_toggle": [20.0, 10.0, 20.0, 10.0], "items": [{"task": 8, "title": "旧任务", "rect": null}]}));
+    assert_eq!(b["doing"][0], json!({"station": 5, "project": "/p/gilvt", "task": 3, "title": "写测试", "rect": [21.0, 10.0, 20.0, 10.0], "rect_jump": null}));
     assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
     assert_eq!(b["confirm"], json!({"kind": "task", "id": 3, "rect_yes": [13.0, 10.0, 20.0, 10.0], "rect_task_only": [14.0, 10.0, 20.0, 10.0], "rect_no": null}));
     assert_eq!(b["undo"], json!({"text": "已删除 #3", "rect": [15.0, 10.0, 20.0, 10.0]}));

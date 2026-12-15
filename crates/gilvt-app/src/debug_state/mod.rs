@@ -297,6 +297,58 @@ pub struct BoardDebug {
     pub undo: Option<BoardUndoDebug>,
     /// The board's right-click menu; null when closed.
     pub menu: Option<BoardMenuDebug>,
+    /// The 「正在进行」 cards, newest activity first (narrowed by the filter).
+    pub doing: Vec<BoardDoingDebug>,
+}
+
+/// `windows[].board.doing[]`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDoingDebug {
+    /// The doing station's card id.
+    pub station: i64,
+    /// Its project's directory.
+    pub project: String,
+    /// Its task's card id; null on 未分组.
+    pub task: Option<i64>,
+    /// The station's title.
+    pub title: String,
+    /// The card: click = select the station.
+    pub rect: Option<Rect4>,
+    /// 「跳到会话」; null without a session still in a pane.
+    pub rect_jump: Option<Rect4>,
+}
+
+/// `windows[].board.projects[].tasks[]`: an open task card.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardTaskDebug {
+    /// The task's card id; null for the 未分组 card.
+    pub task: Option<i64>,
+    pub title: String,
+    /// The card.
+    pub rect: Option<Rect4>,
+    /// 「▸ ✓ 已完成 N 站」; null when it has no done station.
+    pub rect_toggle_done: Option<Rect4>,
+    /// Its done stations are listed.
+    pub expanded: bool,
+    /// Its unread done stations.
+    pub unread: usize,
+}
+
+/// `windows[].board.projects[].done_tasks`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDoneTasksDebug {
+    pub open: bool,
+    /// 「已完成的任务 K」; null when the project has no finished task.
+    pub rect_toggle: Option<Rect4>,
+    pub items: Vec<BoardDoneTaskDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardDoneTaskDebug {
+    pub task: i64,
+    pub title: String,
+    /// The row; null while the list is folded.
+    pub rect: Option<Rect4>,
 }
 
 /// `windows[].board.menu`.
@@ -378,6 +430,12 @@ pub struct BoardProjectDebug {
     pub lines: Vec<BoardLineDebug>,
     /// The project's heading (its name): right-click opens the project menu.
     pub rect: Option<Rect4>,
+    /// Where the display name came from: user | agent | readme | dir.
+    pub name_source: &'static str,
+    /// The open task cards, in drawing order.
+    pub tasks: Vec<BoardTaskDebug>,
+    /// 「已完成的任务」.
+    pub done_tasks: BoardDoneTasksDebug,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -406,6 +464,8 @@ pub struct BoardStationDebug {
     pub rect: Option<Rect4>,
     /// The × at its top right, drawn only while the pointer is on the station (null otherwise).
     pub rect_delete: Option<Rect4>,
+    /// Done and not yet seen.
+    pub unread: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

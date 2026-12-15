@@ -8,17 +8,14 @@ pub mod pending;
 #[cfg(test)]
 mod pending_tests;
 pub mod progress;
-#[cfg(test)]
-mod line_model_tests;
 pub mod requests;
-#[allow(dead_code)] // used by the v2 view (board v2 Task 4)
 pub mod v2_model;
 #[cfg(test)]
 mod v2_model_tests;
 pub mod view;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::time::Duration;
 
@@ -122,7 +119,7 @@ fn not_open() -> BoardError {
     BoardError::Io("看板未打开".into())
 }
 
-fn now() -> i64 {
+pub(crate) fn now() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0)
 }
 
@@ -161,9 +158,6 @@ pub fn card_detail(id: CardId, cx: &App) -> Option<gilvt_board::CardDetail> {
     cx.try_global::<BoardState>()?.board.as_ref()?.card_detail(id).ok()
 }
 
-/// A line on the map: its project and task (None = 未分组).
-pub type LineKey = (ProjectId, Option<CardId>);
-
 /// The 「◈ 看板」 tab's pane: keyboard focus, view state and the scroll positions of its lines. Drawn by the
 /// `Workspace` (`view::render`).
 /// A station detail read from the database: card id, the board `version` it was read at, the detail.
@@ -175,10 +169,9 @@ pub struct BoardPane {
     pub ui: BoardUi,
     /// The map's vertical scroll.
     pub scroll: ScrollHandle,
-    /// Each line's horizontal scroll.
-    pub line_scrolls: Rc<RefCell<HashMap<LineKey, ScrollHandle>>>,
-    /// The doing station each line was last scrolled to (so it scrolls once per station, not every frame).
-    pub scrolled_to: Rc<RefCell<HashMap<LineKey, CardId>>>,
+    /// The map's content width as laid out in the last frame (px; 0 before the first): the task-card columns
+    /// follow it (`v2_model::columns`).
+    pub map_width: Rc<std::cell::Cell<f32>>,
     /// The inline field being typed in (add a station / task, rename), with its event subscription.
     pub field: Option<(Editing, Entity<RenameField>, Rc<Subscription>)>,
     /// The selected station's detail as last read, with the board `version` it was read at (so the panel
@@ -206,8 +199,7 @@ impl BoardPane {
             focus: cx.focus_handle(),
             ui: BoardUi { filter, ..BoardUi::default() },
             scroll: ScrollHandle::new(),
-            line_scrolls: Rc::default(),
-            scrolled_to: Rc::default(),
+            map_width: Rc::default(),
             field: None,
             detail: Rc::default(),
             detail_scroll: ScrollHandle::new(),
@@ -238,10 +230,6 @@ impl BoardPane {
             None => state.snapshot.clone(),
         }
     }
-
-    pub fn line_scroll(&self, key: LineKey) -> ScrollHandle {
-        self.line_scrolls.borrow_mut().entry(key).or_default().clone()
-    }
 }
 
 /// The tab's view state (kept in its pane; only `expanded_done` and `done_tasks_open` are saved with the layout).
@@ -260,7 +248,7 @@ pub struct BoardUi {
     pub pending_delete: Option<pending::PendingDelete>,
     /// The station under the pointer (its × shows).
     pub hover_station: Option<CardId>,
-    /// The task line whose name is under the pointer (its trash button shows).
+    /// The task card under the pointer (its 「删除」 shows).
     pub hover_task: Option<CardId>,
     /// The last edit the board refused (shown above the map until the next edit).
     pub error: Option<String>,
@@ -370,7 +358,7 @@ pub enum BoardMenu {
 /// What the inline field does on ⏎.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Editing {
-    /// 「＋」 at the end of a line: a new station on it.
+    /// 「＋ 加一站」 at the bottom of a task card: a new station on it.
     AddStation { project: ProjectId, task: Option<CardId> },
     /// 「＋ 新任务」 at the end of a project.
     AddTask { project: ProjectId },

@@ -210,41 +210,69 @@ impl Workspace {
             out
         };
         let mut add_station_rects = Vec::new();
+        let station = |s: &crate::board::v2_model::StationRow| ds::BoardStationDebug {
+            id: s.id,
+            title: s.title.clone(),
+            status: s.status.as_str(),
+            color_role: s.status.as_str(),
+            agents: station_agents(s.id),
+            rect: rect(RectId::BoardStation(s.id)),
+            rect_delete: rect(RectId::BoardStationDelete(s.id)),
+            unread: s.unread,
+        };
         let projects = model
             .projects
             .iter()
             .map(|p| {
                 let progress = snapshot.projects.iter().find(|v| v.id == p.id).and_then(crate::board::progress::project_progress).unwrap_or((0, 0));
+                // One line per task card (`rect` = the card); its stations are the done ones (rect null while folded),
+                // then the open ones.
                 let lines = p
-                    .lines
+                    .tasks
                     .iter()
-                    .map(|l| {
-                        let slot = l.task.unwrap_or(0);
-                        add_station_rects.push(ds::BoardAddStationDebug { task: l.task, project: path_of(p.id), rect: rect(RectId::BoardAddStation(p.id, slot)) });
+                    .map(|t| {
+                        let slot = t.id.unwrap_or(0);
+                        add_station_rects.push(ds::BoardAddStationDebug { task: t.id, project: path_of(p.id), rect: rect(RectId::BoardAddStation(p.id, slot)) });
                         ds::BoardLineDebug {
-                            task: l.task,
-                            title: l.title.clone(),
+                            task: t.id,
+                            title: t.title.clone(),
                             rect: rect(RectId::BoardLine(p.id, slot)),
-                            stations: l
-                                .stations
-                                .iter()
-                                .map(|s| ds::BoardStationDebug {
-                                    id: s.id,
-                                    title: s.title.clone(),
-                                    status: s.status.as_str(),
-                                    color_role: s.status.as_str(),
-                                    agents: station_agents(s.id),
-                                    rect: rect(RectId::BoardStation(s.id)),
-                                    rect_delete: rect(RectId::BoardStationDelete(s.id)),
-                                })
-                                .collect(),
-                            rect_delete: l.task.and_then(|t| rect(RectId::BoardLineDelete(t))),
-                            rect_name: l.task.and_then(|t| rect(RectId::BoardLineName(t))),
+                            stations: t.done_stations.iter().chain(t.open_stations.iter()).map(station).collect(),
+                            rect_delete: t.id.and_then(|i| rect(RectId::BoardLineDelete(i))),
+                            rect_name: t.id.and_then(|i| rect(RectId::BoardLineName(i))),
                         }
                     })
                     .collect();
-                ds::BoardProjectDebug { path: path_of(p.id), name: p.name.clone(), missing: p.missing, progress: [progress.0, progress.1], lines, rect: rect(RectId::BoardProject(p.id)) }
+                let tasks = p
+                    .tasks
+                    .iter()
+                    .map(|t| {
+                        let slot = t.id.unwrap_or(0);
+                        ds::BoardTaskDebug { task: t.id, title: t.title.clone(), rect: rect(RectId::BoardLine(p.id, slot)), rect_toggle_done: rect(RectId::BoardDoneToggle(p.id, slot)), expanded: t.expanded, unread: t.unread }
+                    })
+                    .collect();
+                let done_tasks = ds::BoardDoneTasksDebug {
+                    open: b.ui.done_tasks_open.contains(&p.id),
+                    rect_toggle: rect(RectId::BoardDoneTasksToggle(p.id)),
+                    items: p.done_tasks.iter().map(|t| ds::BoardDoneTaskDebug { task: t.id, title: t.title.clone(), rect: rect(RectId::BoardDoneTask(t.id)) }).collect(),
+                };
+                ds::BoardProjectDebug {
+                    path: path_of(p.id),
+                    name: p.name.clone(),
+                    missing: p.missing,
+                    progress: [progress.0, progress.1],
+                    lines,
+                    rect: rect(RectId::BoardProject(p.id)),
+                    name_source: p.name_source.as_str(),
+                    tasks,
+                    done_tasks,
+                }
             })
+            .collect();
+        let doing = model
+            .doing
+            .iter()
+            .map(|d| ds::BoardDoingDebug { station: d.station, project: path_of(d.project), task: d.task, title: d.title.clone(), rect: rect(RectId::BoardDoingCard(d.station)), rect_jump: rect(RectId::BoardDoingJump(d.station)) })
             .collect();
         let detail = self.board_detail(b, here, cx).map(|(d, _)| {
             let (kind, live) = match &d.body {
@@ -281,8 +309,12 @@ impl Workspace {
                 notes_rect: rect(RectId::BoardDetailNotes),
             }
         });
-        let mut chips = vec![ds::BoardChipDebug { kind: "all", project: None, active: model.filter.is_none(), rect: rect(RectId::BoardChip(0)) }];
-        chips.extend(snapshot.projects.iter().map(|p| ds::BoardChipDebug { kind: "project", project: Some(p.path.display().to_string()), active: model.filter == Some(p.id), rect: rect(RectId::BoardChip(p.id)) }));
+        let filter = match crate::board::view::filter(b, snapshot) {
+            crate::board::v2_model::Filter::Project(id) => Some(id),
+            _ => None,
+        };
+        let mut chips = vec![ds::BoardChipDebug { kind: "all", project: None, active: filter.is_none(), rect: rect(RectId::BoardChip(0)) }];
+        chips.extend(snapshot.projects.iter().map(|p| ds::BoardChipDebug { kind: "project", project: Some(p.path.display().to_string()), active: filter == Some(p.id), rect: rect(RectId::BoardChip(p.id)) }));
         chips.push(ds::BoardChipDebug { kind: "dropped", project: None, active: b.ui.show_dropped, rect: rect(RectId::BoardChip(-1)) });
         chips.push(ds::BoardChipDebug { kind: "add_project", project: None, active: b.ui.add_project.is_some(), rect: rect(RectId::BoardAddProject) });
         let add_project = b.ui.add_project.as_ref().map(|f| {
@@ -312,7 +344,7 @@ impl Workspace {
             let items = crate::board::view::menu_entries(m, snapshot).into_iter().map(|(i, label)| ds::BoardMenuItemDebug { id: i, label, rect: rect(RectId::BoardMenuItem(i)) }).collect();
             ds::BoardMenuDebug { kind, id, items }
         });
-        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu })
+        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing })
     }
 
     /// The editor panes of every tab, in tab then layout order.

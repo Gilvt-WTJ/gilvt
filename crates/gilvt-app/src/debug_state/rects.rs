@@ -165,9 +165,19 @@ pub enum RectId {
     MonitorSummary(usize),
     /// Its 「✦ 重新总结」 button.
     MonitorResummarize(usize),
-    /// The row of a board line (project, task card id; 0 = 未分组).
+    /// A task card of the board (project, task card id; 0 = 未分组).
     BoardLine(i64, i64),
-    /// A station of the board map (card id).
+    /// A 「正在进行」 card of the board (its station's card id).
+    BoardDoingCard(i64),
+    /// Its 「跳到会话」 (station card id).
+    BoardDoingJump(i64),
+    /// 「▸ ✓ 已完成 N 站」 of a task card (project, task card id; 0 = 未分组).
+    BoardDoneToggle(i64, i64),
+    /// 「已完成的任务 K」 heading of a project (project id).
+    BoardDoneTasksToggle(i64),
+    /// A row of a project's 「已完成的任务」 (task card id).
+    BoardDoneTask(i64),
+    /// A station row of the board (card id).
     BoardStation(i64),
     /// The 「＋」 at the end of a board line (project, task card id; 0 = 未分组).
     BoardAddStation(i64, i64),

@@ -254,7 +254,27 @@ impl Workspace {
         }
     }
 
-    /// The pointer entered or left a station (`task` false) or a task line's name (`task` true).
+    /// 「▸ ✓ 已完成 N 站」 of a task card (`key`: its task id, or `v2_model::loose_key` for 未分组).
+    pub(crate) fn board_toggle_done(&mut self, pane: PaneId, key: CardId, cx: &mut Context<Self>) {
+        if let Some(ui) = self.board_ui_mut(pane) {
+            if !ui.expanded_done.remove(&key) {
+                ui.expanded_done.insert(key);
+            }
+            cx.notify();
+        }
+    }
+
+    /// 「已完成的任务 K」 of a project opens or folds.
+    pub(crate) fn board_toggle_done_tasks(&mut self, pane: PaneId, project: ProjectId, cx: &mut Context<Self>) {
+        if let Some(ui) = self.board_ui_mut(pane) {
+            if !ui.done_tasks_open.remove(&project) {
+                ui.done_tasks_open.insert(project);
+            }
+            cx.notify();
+        }
+    }
+
+    /// The pointer entered or left a station row (`task` false) or a task card (`task` true).
     pub(crate) fn board_hover(&mut self, pane: PaneId, id: CardId, task: bool, on: bool, cx: &mut Context<Self>) {
         let Some(ui) = self.board_ui_mut(pane) else { return };
         let slot = if task { &mut ui.hover_task } else { &mut ui.hover_station };
@@ -499,7 +519,8 @@ impl Workspace {
         .detach();
     }
 
-    /// A station dropped on a line: before `before` (a station of that line), or at its end.
+    /// A station dropped on a task card (`task`; None = 未分组): before `before` (a station row of that card), or
+    /// at its end (dropped on the card elsewhere).
     pub(crate) fn board_drop(&mut self, pane: PaneId, dragged: &DragState, task: Option<CardId>, before: Option<CardId>, cx: &mut Context<Self>) {
         if let Some(ui) = self.board_ui_mut(pane) {
             ui.drag = None;
@@ -539,11 +560,11 @@ impl Workspace {
     }
 }
 
-/// The dot of a linked session still in a pane (the sidebar's status colors); None once it left.
-pub fn board_live_dot(r: &SessionRef, cx: &App) -> Option<AgentDot> {
+/// The dot and pane of a linked session still in a pane (the sidebar's status colors); None once it left.
+pub fn board_live_dot(r: &SessionRef, cx: &App) -> Option<(AgentDot, PaneId)> {
     let agents = cx.try_global::<Agents>()?;
-    let s = agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())?;
-    Some(AgentDot::from_mark(super::marks::session_mark(s)))
+    let s = live_session(agents, r)?;
+    Some((AgentDot::from_mark(super::marks::session_mark(s)), s.pane?))
 }
 
 /// The registry's session for a board link while it runs in a pane.
