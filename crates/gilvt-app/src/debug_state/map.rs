@@ -296,6 +296,7 @@ pub fn sidebar<'a>(
             tooltip: None,
             group_buttons: Vec::new(),
             review_entry: None,
+            board_entry: None,
         };
     };
     let sections = m
@@ -364,6 +365,7 @@ pub fn sidebar<'a>(
             .map(|(n, (name, g))| GroupButton { name, active: grouping == g, rect: rect(RectId::SidebarGrouping(n)) })
             .collect(),
         review_entry: None,
+        board_entry: None,
     }
 }
 

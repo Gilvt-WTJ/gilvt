@@ -132,16 +132,21 @@ pub fn short_path(path: &Path, home: Option<&Path>) -> String {
     path.display().to_string()
 }
 
-pub fn build(snap: &Snapshot, filter: Filter, ui: &V2Ui, agents: &dyn Fn(CardId) -> Vec<(String, AgentDisplay)>, accents: &[Hsla]) -> BoardV2 {
-    let shown = |c: &&CardView| ui.show_dropped || c.status != Some(Status::Dropped);
-    let mut unread_total = 0;
-    let mut doing_total = 0;
+/// Doing stations and unread done stations on the whole board (what the sidebar entry and the 未读 chip count).
+pub fn totals(snap: &Snapshot, show_dropped: bool) -> (usize, usize) {
+    let (mut doing, mut unread) = (0, 0);
     for p in &snap.projects {
-        for c in all_changes(p, ui.show_dropped) {
-            unread_total += usize::from(c.unread && c.status == Some(Status::Done));
-            doing_total += usize::from(c.status == Some(Status::Doing));
+        for c in all_changes(p, show_dropped) {
+            unread += usize::from(c.unread && c.status == Some(Status::Done));
+            doing += usize::from(c.status == Some(Status::Doing));
         }
     }
+    (doing, unread)
+}
+
+pub fn build(snap: &Snapshot, filter: Filter, ui: &V2Ui, agents: &dyn Fn(CardId) -> Vec<(String, AgentDisplay)>, accents: &[Hsla]) -> BoardV2 {
+    let shown = |c: &&CardView| ui.show_dropped || c.status != Some(Status::Dropped);
+    let (doing_total, unread_total) = totals(snap, ui.show_dropped);
     // A filter on a project that is gone falls back to 全部.
     let filter = match filter {
         Filter::Project(id) if !snap.projects.iter().any(|p| p.id == id) => Filter::All,

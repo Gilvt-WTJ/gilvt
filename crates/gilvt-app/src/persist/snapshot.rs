@@ -171,6 +171,12 @@ pub struct BoardUiSnap {
     /// Projects whose 「已完成的任务」 list is open.
     #[serde(default)]
     pub done_tasks_open: Vec<i64>,
+    /// The project chip that is on (null: 全部 or 新完成).
+    #[serde(default)]
+    pub filter_project: Option<i64>,
+    /// The 「新完成（未读）」 chip is on.
+    #[serde(default)]
+    pub filter_unread: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

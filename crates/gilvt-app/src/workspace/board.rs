@@ -23,6 +23,11 @@ impl Workspace {
         self.panes.iter().find_map(|(id, p)| matches!(p, PaneView::Board(_)).then_some(*id))
     }
 
+    /// The active tab is the board tab (the sidebar's 「项目看板」 entry is highlighted).
+    pub(crate) fn board_tab_active(&self) -> bool {
+        self.tabs.get(self.active).is_some_and(|t| t.tree.panes().iter().all(|p| matches!(self.panes.get(p), Some(PaneView::Board(_)))))
+    }
+
     pub(crate) fn board_ui_mut(&mut self, pane: PaneId) -> Option<&mut BoardUi> {
         match self.panes.get_mut(&pane)? {
             PaneView::Board(b) => Some(&mut b.ui),
@@ -72,9 +77,12 @@ impl Workspace {
             }
         };
         if let Some(ui) = self.board_ui_mut(pane) {
-            ui.filter = project;
+            ui.filter = project.map_or(crate::board::v2_model::Filter::All, crate::board::v2_model::Filter::Project);
             ui.selected = card;
             ui.menu = None;
+        }
+        if let Some(id) = card {
+            self.board_mark_read(id, cx);
         }
         window.activate_window();
         self.focus_pane(pane, window, cx);
@@ -118,7 +126,7 @@ impl Workspace {
         cx.notify();
     }
 
-    pub(crate) fn board_set_filter(&mut self, pane: PaneId, filter: Option<ProjectId>, cx: &mut Context<Self>) {
+    pub(crate) fn board_set_filter(&mut self, pane: PaneId, filter: crate::board::v2_model::Filter, cx: &mut Context<Self>) {
         if let Some(ui) = self.board_ui_mut(pane) {
             ui.filter = filter;
             cx.notify();
@@ -138,7 +146,29 @@ impl Workspace {
         b.ui.menu = None;
         let focus = b.focus.clone();
         window.focus(&focus);
+        self.board_mark_read(id, cx);
         cx.notify();
+    }
+
+    /// Opening a station's detail reads it: an unread done station becomes read (spec §3).
+    fn board_mark_read(&mut self, id: CardId, cx: &mut Context<Self>) {
+        let unread = cx.try_global::<BoardState>().is_some_and(|s| {
+            s.access == gilvt_board::Access::ReadWrite
+                && s.snapshot.projects.iter().any(|p| p.loose.iter().chain(p.tasks.iter().flat_map(|t| t.changes.iter())).any(|c| c.id == id && c.unread))
+        });
+        if unread {
+            if let Err(e) = crate::board::apply(Op::MarkRead { ids: vec![id] }, None, cx) {
+                eprintln!("gilvt: board: {e}");
+            }
+        }
+    }
+
+    /// 「全部标为已读」: every unread done station on the board becomes read.
+    pub(crate) fn board_mark_all_read(&mut self, pane: PaneId, cx: &mut Context<Self>) {
+        if !self.board_writable(pane, cx) {
+            return;
+        }
+        self.board_apply(pane, Op::MarkAllRead { project: None }, cx);
     }
 
     /// Whether the board takes edits; a board written by a newer gilvt is read-only (says so instead).
@@ -161,8 +191,11 @@ impl Workspace {
             if let BoardMenu::Station { id, .. } = menu {
                 ui.selected = Some(id);
             }
-            ui.menu = Some(menu);
+            ui.menu = Some(menu.clone());
             cx.notify();
+        }
+        if let BoardMenu::Station { id, .. } = menu {
+            self.board_mark_read(id, cx);
         }
     }
 
@@ -465,7 +498,7 @@ impl Workspace {
                     Ok(applied) => {
                         ws.board_cancel_add_project(pane, window, cx);
                         if let Some(ui) = ws.board_ui_mut(pane) {
-                            ui.filter = Some(applied.project);
+                            ui.filter = crate::board::v2_model::Filter::Project(applied.project);
                             ui.selected = applied.ids.first().copied();
                         }
                     }

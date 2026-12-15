@@ -183,6 +183,12 @@ pub enum RectId {
     BoardAddStation(i64, i64),
     /// A chip above the board map: 0 = 全部项目, -1 = 显示已放弃, otherwise the project id.
     BoardChip(i64),
+    /// 「新完成（未读）M」 among the board's chips.
+    BoardChipUnread,
+    /// 「全部标为已读」 at the right of the board's chips.
+    BoardMarkAllRead,
+    /// The 「项目看板」 entry at the top of the sidebar.
+    SidebarBoardEntry,
     /// 「＋ 添加项目」 at the end of the board's chips.
     BoardAddProject,
     /// The project directory input of the add-project form.

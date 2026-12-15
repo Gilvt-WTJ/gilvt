@@ -717,3 +717,27 @@ pub fn neighbor(rows: &[Target], current: Option<&SessionKey>, step: Step) -> Op
 #[cfg(test)]
 #[path = "model_tests.rs"]
 mod tests;
+
+/// The 「项目看板」 entry at the top of the sidebar: doing stations and unread done stations on the board.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct BoardEntry {
+    pub doing: usize,
+    pub unread: usize,
+}
+
+impl BoardEntry {
+    pub fn of(snapshot: &gilvt_board::Snapshot) -> Self {
+        let (doing, unread) = crate::board::v2_model::totals(snapshot, false);
+        BoardEntry { doing, unread }
+    }
+
+    /// The blue 「进行中 N」 badge; None at 0.
+    pub fn doing_badge(&self) -> Option<String> {
+        (self.doing > 0).then(|| if crate::i18n::english() { format!("{} in progress", self.doing) } else { format!("进行中 {}", self.doing) })
+    }
+
+    /// The small 「● 新完成 M 未读」 line; None at 0.
+    pub fn unread_line(&self) -> Option<String> {
+        (self.unread > 0).then(|| if crate::i18n::english() { format!("● {} newly done, unread", self.unread) } else { format!("● 新完成 {} 未读", self.unread) })
+    }
+}

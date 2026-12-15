@@ -77,6 +77,7 @@ fn window() -> WindowState {
             tooltip: None,
             group_buttons: vec![GroupButton { name: "project", active: true, rect: None }],
             review_entry: Some(ReviewEntry { count: 3, rect: Some([0.0, 40.0, 240.0, 28.0]) }),
+            board_entry: Some(BoardEntry { doing: 2, unread: 1, active: true, rect: Some([0.0, 8.0, 240.0, 32.0]) }),
         },
         tabs: vec![Tab {
             title: "Cats or dogs".into(),
@@ -314,7 +315,8 @@ fn window_json_shape() {
             "trash_confirm": {"sessions": ["claude:0ld"], "buttons": [{"label": "取消", "rect": null}, {"label": "移到废纸篓", "rect": [150.0, 760.0, 80.0, 20.0]}]},
             "terminals": 0, "header": "会话 · 1 · 终端 0", "tooltip": null,
             "group_buttons": [{"name": "project", "active": true, "rect": null}],
-            "review_entry": {"count": 3, "rect": [0.0, 40.0, 240.0, 28.0]}
+            "review_entry": {"count": 3, "rect": [0.0, 40.0, 240.0, 28.0]},
+            "board_entry": {"doing": 2, "unread": 1, "active": true, "rect": [0.0, 8.0, 240.0, 32.0]}
         },
         "tabs": [{
             "title": "Cats or dogs", "active": true, "dot": "amber",
@@ -1055,6 +1057,8 @@ fn board_debug() -> BoardDebug {
         undo: Some(BoardUndoDebug { text: "已删除 #3".into(), rect: r(15.0) }),
         menu: Some(BoardMenuDebug { kind: "project", id: 2, items: vec![BoardMenuItemDebug { id: 7, label: "从看板移除…".into(), rect: r(18.0) }] }),
         doing: vec![BoardDoingDebug { station: 5, project: "/p/gilvt".into(), task: Some(3), title: "写测试".into(), rect: r(21.0), rect_jump: None }],
+        unread: 1,
+        rect_mark_all_read: r(22.0),
     }
 }
 

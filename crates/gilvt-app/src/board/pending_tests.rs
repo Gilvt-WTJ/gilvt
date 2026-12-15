@@ -82,11 +82,11 @@ fn deleting_selected_clears_selection() {
 
 #[test]
 fn deleting_filtered_project_clears_filter() {
-    let mut ui = BoardUi { filter: Some(1), ..BoardUi::default() };
+    let mut ui = BoardUi { filter: crate::board::v2_model::Filter::Project(1), ..BoardUi::default() };
     ui.begin_pending(pending(Op::DeleteProject { project: 2 }), &snap());
-    assert_eq!(ui.filter, Some(1));
+    assert_eq!(ui.filter, crate::board::v2_model::Filter::Project(1));
     ui.begin_pending(pending(Op::DeleteProject { project: 1 }), &snap());
-    assert_eq!(ui.filter, None);
+    assert_eq!(ui.filter, crate::board::v2_model::Filter::All);
 }
 
 #[test]

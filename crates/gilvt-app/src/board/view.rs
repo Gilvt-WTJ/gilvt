@@ -9,7 +9,7 @@
 use std::collections::HashMap;
 
 use gilvt_board::{CardId, NameSource, SessionRef, Snapshot, Status};
-use gpui::{anchored, canvas, deferred, div, prelude::*, px, relative, AnyElement, Context, DragMoveEvent, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window};
+use gpui::{anchored, canvas, deferred, div, point, prelude::*, px, relative, Animation, AnimationExt as _, AnyElement, BoxShadow, Context, DragMoveEvent, FontWeight, Hsla, KeyDownEvent, MouseButton, MouseDownEvent, SharedString, Window};
 
 use super::line_model::{accent_for, parse_hex, AgentDot};
 use super::v2_model::{self, BoardV2, DoingCard, Filter, ProjectBlock, StationRow, TaskCard, V2Ui};
@@ -23,6 +23,8 @@ use crate::workspace::Workspace;
 const GAP: f32 = 12.;
 /// Card corner radius and padding.
 const RADIUS: f32 = 10.;
+/// One breath of a doing station's ring.
+const PULSE: std::time::Duration = std::time::Duration::from_millis(1800);
 const PAD: f32 = 12.;
 
 struct Colors {
@@ -95,8 +97,8 @@ pub fn live_agents(snap: &Snapshot, cx: &gpui::App) -> LiveAgents {
 /// The filter in effect: the chip's project while it is on the board, else 全部.
 pub fn filter(b: &BoardPane, snap: &Snapshot) -> Filter {
     match b.ui.filter {
-        Some(id) if snap.projects.iter().any(|p| p.id == id) => Filter::Project(id),
-        _ => Filter::All,
+        Filter::Project(id) if !snap.projects.iter().any(|p| p.id == id) => Filter::All,
+        f => f,
     }
 }
 
@@ -131,11 +133,17 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
     // Chips: 全部, each project (with its color), 显示已放弃.
     let mut chips = div().flex().flex_wrap().gap(px(6.)).items_center();
     chips = chips.child(div().mr_2().font_weight(FontWeight::BOLD).text_size(px(15.)).child(crate::i18n::text("项目看板", "Project Board")));
-    chips = chips.child(chip("board-chip-all", RectId::BoardChip(0), None, crate::i18n::text("全部项目", "All Projects").into(), active == Filter::All, &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, None, cx))));
+    chips = chips.child(chip("board-chip-all", RectId::BoardChip(0), None, crate::i18n::text("全部项目", "All Projects").into(), active == Filter::All, &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Filter::All, cx))));
     for p in &snapshot.projects {
         let id = p.id;
         let color = project_color(p, &theme.ui);
-        chips = chips.child(chip(("board-chip", id as usize), RectId::BoardChip(id), Some(color), p.name.clone().into(), active == Filter::Project(id), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Some(id), cx))));
+        chips = chips.child(chip(("board-chip", id as usize), RectId::BoardChip(id), Some(color), p.name.clone().into(), active == Filter::Project(id), &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, Filter::Project(id), cx))));
+    }
+    // 「新完成（未读）M」: while there is something unread, or while it is the filter (so it can be turned off).
+    if model.unread_total > 0 || active == Filter::Unread {
+        let label = if crate::i18n::english() { format!("Newly done (unread) {}", model.unread_total) } else { format!("新完成（未读）{}", model.unread_total) };
+        let next = if active == Filter::Unread { Filter::All } else { Filter::Unread };
+        chips = chips.child(chip("board-chip-unread", RectId::BoardChipUnread, Some(k.accent), label.into(), active == Filter::Unread, &k, cx.listener(move |ws, _, _, cx| ws.board_set_filter(pane, next, cx))));
     }
     chips = chips.child(chip(
         "board-chip-dropped",
@@ -155,6 +163,22 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
         &k,
         cx.listener(move |ws, _, window, cx| ws.board_open_add_project(pane, window, cx)),
     ));
+    if model.unread_total > 0 {
+        chips = chips.child(div().flex_1()).child(
+            div()
+                .id("board-mark-all-read")
+                .relative()
+                .children(rects::recorder(RectId::BoardMarkAllRead))
+                .px(px(10.))
+                .py(px(3.))
+                .rounded(px(4.))
+                .text_color(k.accent)
+                .cursor_pointer()
+                .hover(|st| st.bg(with_alpha_h(k.accent, 0.12)))
+                .child(crate::i18n::text("全部标为已读", "Mark All as Read"))
+                .on_click(cx.listener(move |ws, _, _, cx| ws.board_mark_all_read(pane, cx))),
+        );
+    }
 
     // The page's width as laid out (the task-card columns follow it from the next frame on).
     let width = b.map_width.clone();
@@ -669,7 +693,10 @@ fn done_tasks(pane: PaneId, b: &BoardPane, p: &ProjectBlock, k: &Colors, cx: &mu
                     .py(px(4.))
                     .rounded(px(6.))
                     .opacity(0.65)
+                    .cursor_pointer()
+                    .when(b.ui.selected == Some(tid), |d| d.bg(k.chip_on))
                     .hover(|st| st.bg(k.chip))
+                    .on_click(cx.listener(move |ws, _, window, cx| ws.board_select(pane, tid, window, cx)))
                     .child(div().flex_none().text_color(green).child("✓"))
                     .child(div().flex_1().min_w_0().child(format!("#{tid} {}", t.title)))
                     .child(div().flex_none().text_size(px(11.)).text_color(k.faint).child(meta))
@@ -800,6 +827,17 @@ fn station_row(pane: PaneId, b: &BoardPane, s: &StationRow, task: Option<CardId>
     if matches!(s.status, Status::Done | Status::Doing) {
         dot = dot.bg(sc);
     }
+    // A doing station breathes: a ring growing and fading out (a still glow when Reduce motion is on).
+    let dot: AnyElement = if s.status != Status::Doing {
+        dot.into_any_element()
+    } else if crate::native::reduce_motion() {
+        dot.shadow(vec![BoxShadow { color: with_alpha_h(sc, 0.35), offset: point(px(0.), px(0.)), blur_radius: px(3.), spread_radius: px(2.) }]).into_any_element()
+    } else {
+        dot.with_animation(("board-pulse", id as usize), Animation::new(PULSE).repeat(), move |el, t| {
+            el.shadow(vec![BoxShadow { color: with_alpha_h(sc, 0.6 * (1. - t)), offset: point(px(0.), px(0.)), blur_radius: px(2.), spread_radius: px(6. * t) }])
+        })
+        .into_any_element()
+    };
     let rail = div().w(px(2.)).flex_1().mt(px(3.)).bg(if last { with_alpha_h(k.rule, 0.) } else { with_alpha_h(k.rule, 0.9) });
     let left = div().flex_none().w(px(12.)).flex().flex_col().items_center().child(dot).child(rail);
     let title_color = match s.status {

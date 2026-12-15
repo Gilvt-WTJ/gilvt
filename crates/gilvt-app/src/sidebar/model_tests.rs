@@ -568,3 +568,22 @@ fn no_progress_when_project_not_on_board() {
     let empty = with_board_progress(build(&items, &[], &SidebarState::default(), t0, &clock), &gilvt_board::Snapshot { projects: vec![] }, &|_| panic!("no resolve"));
     assert!(empty.sections.iter().all(|s| s.board.is_none()));
 }
+
+fn entry_card(id: i64, status: gilvt_board::Status, unread: bool) -> gilvt_board::CardView {
+    gilvt_board::CardView { id, kind: gilvt_board::Kind::Change, title: format!("c{id}"), status: Some(status), notes: String::new(), sessions: Vec::new(), updated_at: 0, unread, last_event_at: 0, conclusion: None, doing_since: None }
+}
+
+#[test]
+fn board_entry_counts_doing_and_unread_and_hides_zero() {
+    use gilvt_board::{NameSource, ProjectView, Snapshot, Status as S};
+    let empty = BoardEntry::of(&Snapshot { projects: Vec::new() });
+    assert_eq!(empty, BoardEntry { doing: 0, unread: 0 });
+    assert_eq!(empty.doing_badge(), None, "0 hides the badge");
+    assert_eq!(empty.unread_line(), None, "0 hides the unread line");
+    let loose = vec![entry_card(1, S::Doing, false), entry_card(2, S::Done, true), entry_card(3, S::Done, true), entry_card(4, S::Done, false), entry_card(5, S::Todo, false)];
+    let p = ProjectView { id: 1, name: "p".into(), path: "/p".into(), name_source: NameSource::Dir, color: None, missing: false, tasks: Vec::new(), loose };
+    let e = BoardEntry::of(&Snapshot { projects: vec![p] });
+    assert_eq!(e, BoardEntry { doing: 1, unread: 2 });
+    assert!(e.doing_badge().unwrap().contains('1'));
+    assert!(e.unread_line().unwrap().contains('2'));
+}

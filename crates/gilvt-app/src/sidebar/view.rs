@@ -318,6 +318,38 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
                     cx,
                 )),
         );
+    // 项目看板: always there; 「进行中 N」 and 「● 新完成 M 未读」 only when not 0. A click opens or focuses the board.
+    let board = cx.try_global::<crate::board::BoardState>().map(|st| model::BoardEntry::of(&st.snapshot)).unwrap_or_default();
+    let board_on = ws.board_tab_active();
+    let mut board_head = div()
+        .flex()
+        .items_center()
+        .gap(px(6.))
+        .child(div().flex_none().w(px(14.)).text_center().text_color(k.blue).child("◈"))
+        .child(div().flex_1().child(crate::i18n::text("项目看板", "Project Board")));
+    if let Some(badge) = board.doing_badge() {
+        board_head = board_head.child(div().flex_none().px(px(7.)).rounded(px(9.)).text_size(px(11.)).bg(k.blue).text_color(gpui::white()).child(badge));
+    }
+    let mut board_entry = div()
+        .id("sidebar-board-entry")
+        .relative()
+        .children(rects::recorder(RectId::SidebarBoardEntry))
+        .flex()
+        .flex_col()
+        .flex_none()
+        .mx(px(6.))
+        .mb(px(2.))
+        .px(px(6.))
+        .py(px(4.))
+        .rounded(px(6.))
+        .cursor_pointer()
+        .when(board_on, |d| d.bg(k.current))
+        .hover(|d| d.bg(k.seg))
+        .child(board_head);
+    if let Some(line) = board.unread_line() {
+        board_entry = board_entry.child(div().pl(px(20.)).text_size(px(11.)).text_color(k.blue).child(line));
+    }
+    let board_entry = board_entry.on_click(cx.listener(|ws, _, window, cx| ws.open_board(window, cx)));
     // 待 Review N: the same number as the Session Center's tab; a click opens the center on that tab.
     let pending = crate::session_center::pending::pending_review_count(cx);
     let review_entry = div()
@@ -431,6 +463,7 @@ pub fn render(ws: &Workspace, window: &mut Window, cx: &mut Context<Workspace>) 
         .text_size(px(12.))
         .text_color(k.text)
         .child(head)
+        .child(board_entry)
         .child(review_entry)
         .child(list)
         .child(bottom)

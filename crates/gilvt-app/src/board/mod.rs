@@ -197,7 +197,7 @@ impl BoardPane {
     pub fn new(filter: Option<ProjectId>, cx: &mut App) -> Self {
         BoardPane {
             focus: cx.focus_handle(),
-            ui: BoardUi { filter, ..BoardUi::default() },
+            ui: BoardUi { filter: filter.map_or(v2_model::Filter::All, v2_model::Filter::Project), ..BoardUi::default() },
             scroll: ScrollHandle::new(),
             map_width: Rc::default(),
             field: None,
@@ -232,11 +232,11 @@ impl BoardPane {
     }
 }
 
-/// The tab's view state (kept in its pane; only `expanded_done` and `done_tasks_open` are saved with the layout).
+/// The tab's view state (kept in its pane; `filter`, `expanded_done` and `done_tasks_open` are saved with the layout).
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct BoardUi {
-    /// The project chip that is on; None = 全部.
-    pub filter: Option<ProjectId>,
+    /// The chip that is on: 全部, a project, or 新完成（未读）.
+    pub filter: v2_model::Filter,
     pub selected: Option<CardId>,
     pub show_dropped: bool,
     /// The station being dragged over the map.
@@ -267,12 +267,22 @@ impl BoardUi {
         let mut done_tasks_open: Vec<_> = self.done_tasks_open.iter().copied().collect();
         expanded_done.sort_unstable();
         done_tasks_open.sort_unstable();
-        crate::persist::snapshot::BoardUiSnap { expanded_done, done_tasks_open }
+        let (filter_project, filter_unread) = match self.filter {
+            v2_model::Filter::All => (None, false),
+            v2_model::Filter::Project(p) => (Some(p), false),
+            v2_model::Filter::Unread => (None, true),
+        };
+        crate::persist::snapshot::BoardUiSnap { expanded_done, done_tasks_open, filter_project, filter_unread }
     }
 
     pub fn restore(&mut self, snap: &crate::persist::snapshot::BoardUiSnap) {
         self.expanded_done = snap.expanded_done.iter().copied().collect();
         self.done_tasks_open = snap.done_tasks_open.iter().copied().collect();
+        self.filter = match (snap.filter_unread, snap.filter_project) {
+            (true, _) => v2_model::Filter::Unread,
+            (false, Some(p)) => v2_model::Filter::Project(p),
+            (false, None) => v2_model::Filter::All,
+        };
     }
 }
 
@@ -415,6 +425,28 @@ mod tests {
         assert_eq!(Editing::AddTask { project: 9 }.op("x", dir), None, "the project is gone");
         assert_eq!(Editing::Notes(4).op(" 定了 ", dir), Some(Op::SetNotes { id: 4, text: "定了".into() }));
         assert_eq!(Editing::Notes(4).op("", dir), Some(Op::SetNotes { id: 4, text: String::new() }), "notes may be emptied");
+    }
+
+    #[test]
+    fn filter_round_trips_through_the_layout() {
+        use v2_model::Filter;
+        for f in [Filter::All, Filter::Project(7), Filter::Unread] {
+            let mut ui = BoardUi { filter: f, ..BoardUi::default() };
+            ui.expanded_done.insert(3);
+            ui.done_tasks_open.insert(2);
+            let json = serde_json::to_string(&ui.snap()).unwrap();
+            let back: crate::persist::snapshot::BoardUiSnap = serde_json::from_str(&json).unwrap();
+            let mut restored = BoardUi::default();
+            restored.restore(&back);
+            assert_eq!(restored.filter, f);
+            assert_eq!(restored.expanded_done, ui.expanded_done);
+            assert_eq!(restored.done_tasks_open, ui.done_tasks_open);
+        }
+        // A layout saved before the filter was kept restores 全部.
+        let old: crate::persist::snapshot::BoardUiSnap = serde_json::from_str(r#"{"expanded_done":[1],"done_tasks_open":[]}"#).unwrap();
+        let mut restored = BoardUi { filter: Filter::Unread, ..BoardUi::default() };
+        restored.restore(&old);
+        assert_eq!(restored.filter, Filter::All);
     }
 
     #[test]

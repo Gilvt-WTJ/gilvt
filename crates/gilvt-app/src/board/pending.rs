@@ -156,8 +156,8 @@ impl BoardUi {
         if self.selected.is_some_and(|id| !has_card(&after, id)) {
             self.selected = None;
         }
-        if self.filter.is_some_and(|f| !after.projects.iter().any(|p| p.id == f)) {
-            self.filter = None;
+        if matches!(self.filter, super::v2_model::Filter::Project(f) if !after.projects.iter().any(|p| p.id == f)) {
+            self.filter = super::v2_model::Filter::All;
         }
         place(&mut self.pending_delete, new)
     }

@@ -73,6 +73,10 @@ impl Workspace {
             count: cx.try_global::<crate::session_center::pending::PendingCache>().map_or(0, |cache| cache.last()),
             rect: rect(RectId::SidebarReviewEntry),
         });
+        sidebar.board_entry = sidebar.visible.then(|| {
+            let e = cx.try_global::<crate::board::BoardState>().map(|s| crate::sidebar::model::BoardEntry::of(&s.snapshot)).unwrap_or_default();
+            ds::BoardEntry { doing: e.doing, unread: e.unread, active: self.board_tab_active(), rect: rect(RectId::SidebarBoardEntry) }
+        });
         let tabs = self.tabs.iter().enumerate().map(|(ti, tab)| self.debug_tab(ti, tab, ti == self.active, tail, info.titlebar, &rect, cx)).collect();
         let command_bar = self.debug_command_bar(info.command_bar_focused, &rect, cx);
         ds::WindowState {
@@ -315,6 +319,11 @@ impl Workspace {
         };
         let mut chips = vec![ds::BoardChipDebug { kind: "all", project: None, active: filter.is_none(), rect: rect(RectId::BoardChip(0)) }];
         chips.extend(snapshot.projects.iter().map(|p| ds::BoardChipDebug { kind: "project", project: Some(p.path.display().to_string()), active: filter == Some(p.id), rect: rect(RectId::BoardChip(p.id)) }));
+        let (_, unread) = crate::board::v2_model::totals(snapshot, b.ui.show_dropped);
+        let unread_on = b.ui.filter == crate::board::v2_model::Filter::Unread;
+        if unread > 0 || unread_on {
+            chips.push(ds::BoardChipDebug { kind: "unread", project: None, active: unread_on, rect: rect(RectId::BoardChipUnread) });
+        }
         chips.push(ds::BoardChipDebug { kind: "dropped", project: None, active: b.ui.show_dropped, rect: rect(RectId::BoardChip(-1)) });
         chips.push(ds::BoardChipDebug { kind: "add_project", project: None, active: b.ui.add_project.is_some(), rect: rect(RectId::BoardAddProject) });
         let add_project = b.ui.add_project.as_ref().map(|f| {
@@ -344,7 +353,7 @@ impl Workspace {
             let items = crate::board::view::menu_entries(m, snapshot).into_iter().map(|(i, label)| ds::BoardMenuItemDebug { id: i, label, rect: rect(RectId::BoardMenuItem(i)) }).collect();
             ds::BoardMenuDebug { kind, id, items }
         });
-        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing })
+        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing, unread, rect_mark_all_read: if unread > 0 { rect(RectId::BoardMarkAllRead) } else { None } })
     }
 
     /// The editor panes of every tab, in tab then layout order.

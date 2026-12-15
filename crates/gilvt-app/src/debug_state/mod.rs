@@ -299,6 +299,10 @@ pub struct BoardDebug {
     pub menu: Option<BoardMenuDebug>,
     /// The 「正在进行」 cards, newest activity first (narrowed by the filter).
     pub doing: Vec<BoardDoingDebug>,
+    /// Unread done stations on the whole board (the 「新完成（未读）M」 chip's M).
+    pub unread: usize,
+    /// 「全部标为已读」; null while nothing is unread.
+    pub rect_mark_all_read: Option<Rect4>,
 }
 
 /// `windows[].board.doing[]`.
@@ -411,7 +415,7 @@ pub struct BoardAddProjectDebug {
 /// `windows[].board.chips[]`.
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct BoardChipDebug {
-    /// `all` / `project` / `dropped` / `add_project`.
+    /// `all` / `project` / `unread` / `dropped` / `add_project`.
     pub kind: &'static str,
     /// The project's directory (`project` chips); null otherwise.
     pub project: Option<String>,
@@ -959,6 +963,8 @@ pub struct Sidebar {
     pub group_buttons: Vec<GroupButton>,
     /// The 待 Review entry under the header; null while the sidebar is hidden.
     pub review_entry: Option<ReviewEntry>,
+    /// The 「项目看板」 entry at the top (above 待 Review); null while the sidebar is hidden.
+    pub board_entry: Option<BoardEntry>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -1399,6 +1405,18 @@ pub struct SessionCenterRow {
 #[derive(Debug, Clone, PartialEq, Serialize)]
 pub struct ReviewEntry {
     pub count: usize,
+    pub rect: Option<Rect4>,
+}
+
+/// The 「项目看板」 entry of the sidebar (a click opens or focuses the board tab).
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardEntry {
+    /// Doing stations on the board (the 「进行中 N」 badge; hidden at 0).
+    pub doing: usize,
+    /// Unread done stations (the 「● 新完成 M 未读」 line; hidden at 0).
+    pub unread: usize,
+    /// The board tab is this window's active tab (the entry is highlighted).
+    pub active: bool,
     pub rect: Option<Rect4>,
 }
 
