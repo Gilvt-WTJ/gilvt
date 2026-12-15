@@ -727,6 +727,9 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK33 | 先全部标为已读；CLI `done` 一站；未读筛选里点它；再 `done` 一站，未读筛选下「全部标为已读」 | 左栏入口与筛选项显示 1、站带未读点；选中后清零；全部标为已读后清零且筛选回到「全部项目」 | [AK33](../tests/gui/cases/AK/AK33.md) |
 | AK34 | README 第一行 `# Demo Project` 的目录里 `add`；`gilvt board name`；看板上改名后再 `name` | 项目名「Demo Project」（`readme`）→「Agent Name」（`agent`）→ 用户改名（`user`），之后 `name` 不生效 | [AK34](../tests/gui/cases/AK/AK34.md) |
 | AK35 | 很长的中文任务 / 站标题，选中一站让页面变窄 | 任务卡片单列（`columns == 1`），每张卡都画出，标题完整换行，不崩溃 | [AK35](../tests/gui/cases/AK/AK35.md) |
+| AK36 | fake agent 用 `继续看板 #<站>` 开始一站；看板上改这一站的备注；会话里发一条消息，再发一条 | `notes_pending` 变 `true`；第一条消息下出现一次「UserPromptSubmit 注入：[gilvt 项目看板] 用户更新了…」和新备注，之后 `notes_pending` 为 `false`；第二条不再注入 | [AK36](../tests/gui/cases/AK/AK36.md) |
+| AK37 | 同 AK36 开始一站并改备注；点「告诉正在做的 Agent」 | 改后 `notes_pending == true`、`buttons.tell_agent` 出现；点击后会话屏幕出现备注更新文字（作为用户消息，不另带注入），按钮消失、`notes_pending` 为 `false` | [AK37](../tests/gui/cases/AK/AK37.md) |
+| AK38 | 进行中的站写了备注；把 compact 的 SessionStart 载荷交给 `gilvt hook claude SessionStart`（fake agent 不会 compact） | 输出的看板摘要（`additionalContext`）里有这条备注 | [AK38](../tests/gui/cases/AK/AK38.md) |
 
 ## 已知限制（M1）
 
