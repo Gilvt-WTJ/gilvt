@@ -691,24 +691,18 @@ impl Workspace {
     }
 
     /// 「告诉正在做的 Agent」 / 「发送备注」: the station's updated notes go into the session's pane as one message
-    /// (the hook's wording), then the session counts as having seen them.
+    /// (the hook's wording); once its Return is written the session counts as having seen them (a pane that
+    /// closes in between leaves them unseen, so the button and the hook still offer them).
     pub(crate) fn board_tell_agent(&mut self, board: PaneId, id: CardId, session: SessionRef, pane: PaneId, cx: &mut Context<Self>) {
         cx.defer(move |cx| {
             let Some(text) = crate::board::notes_update_for(id, &session, cx) else { return };
-            let result = if super::submit_to_pane_anywhere(pane, &text, cx) {
-                crate::board::mark_notes_seen(id, &session, cx).map_err(|e| e.to_string())
-            } else {
-                Err(crate::i18n::text("会话的 pane 已不在", "The session's pane is gone").to_string())
-            };
-            if let Err(e) = result {
-                for w in super::workspaces(cx) {
-                    let _ = w.update(cx, |ws, _, cx| {
-                        if let Some(ui) = ws.board_ui_mut(board) {
-                            ui.error = Some(e.clone());
-                            cx.notify();
-                        }
-                    });
+            let on_submitted = move |cx: &mut App| {
+                if let Err(e) = crate::board::mark_notes_seen(id, &session, cx) {
+                    board_error_anywhere(board, e.to_string(), cx);
                 }
+            };
+            if !super::submit_to_pane_anywhere(pane, &text, on_submitted, cx) {
+                board_error_anywhere(board, crate::i18n::text("会话的 pane 已不在", "The session's pane is gone").to_string(), cx);
             }
         });
     }
@@ -773,5 +767,17 @@ pub(super) fn board_pane_removed(v: &PaneView, cx: &mut App) {
                 eprintln!("gilvt: board: {e}");
             }
         }
+    }
+}
+
+/// Shows `e` on the board pane `board`, wherever it is.
+fn board_error_anywhere(board: PaneId, e: String, cx: &mut App) {
+    for w in super::workspaces(cx) {
+        let _ = w.update(cx, |ws, _, cx| {
+            if let Some(ui) = ws.board_ui_mut(board) {
+                ui.error = Some(e.clone());
+                cx.notify();
+            }
+        });
     }
 }

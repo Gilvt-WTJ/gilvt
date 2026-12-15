@@ -86,7 +86,8 @@ pub enum TellAgent {
     PerCard(Vec<usize>),
 }
 
-/// `detail.notes_pending`: a live session has not seen the current notes (never on a read-only board).
+/// `detail.notes_pending`: a live session has not seen the current notes (never on a read-only board). A session
+/// waiting for you (approval, a question) does not count: the Return after the paste would answer its dialog.
 pub fn notes_pending(body: &DetailBody, writable: bool) -> bool {
     tell_agent(body, writable) != TellAgent::Hidden
 }
@@ -96,7 +97,7 @@ pub fn tell_agent(body: &DetailBody, writable: bool) -> TellAgent {
     if !writable {
         return TellAgent::Hidden;
     }
-    let pending: Vec<usize> = live.iter().enumerate().filter(|(_, l)| l.notes_pending).map(|(i, _)| i).collect();
+    let pending: Vec<usize> = live.iter().enumerate().filter(|(_, l)| l.notes_pending && !l.waiting).map(|(i, _)| i).collect();
     match (live.len(), pending.is_empty()) {
         (_, true) => TellAgent::Hidden,
         (1, false) => TellAgent::One(0),

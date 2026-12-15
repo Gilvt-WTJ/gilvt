@@ -132,10 +132,20 @@ fn start_prompt_command_quotes_prompt() {
 }
 
 fn doing_with(pending: &[bool]) -> DetailBody {
+    doing_with_waiting(pending, &[])
+}
+
+/// `waiting[i]`: live session `i` shows an approval / question dialog.
+fn doing_with_waiting(pending: &[bool], waiting: &[bool]) -> DetailBody {
     let live = pending
         .iter()
         .enumerate()
-        .map(|(i, p)| LiveSession { notes_pending: *p, pane: i as u64, ..live_one(&sref("s1")).unwrap() })
+        .map(|(i, p)| LiveSession {
+            notes_pending: *p,
+            waiting: waiting.get(i).copied().unwrap_or(false),
+            pane: i as u64,
+            ..live_one(&sref("s1")).unwrap()
+        })
         .collect();
     DetailBody::Doing { live, gone: vec![sref("gone")] }
 }
@@ -157,6 +167,17 @@ fn notes_pending_truth_table() {
         let body = doing_with(flags);
         assert_eq!(notes_pending(&body, writable), pending, "{flags:?} writable={writable}");
         assert_eq!(tell_agent(&body, writable), place, "{flags:?} writable={writable}");
+    }
+    // A session waiting for you is never offered the notes: Return would answer its dialog.
+    let waiting_cases: Vec<(&[bool], &[bool], bool, TellAgent)> = vec![
+        (&[true], &[true], false, TellAgent::Hidden),
+        (&[true, true], &[true, false], true, TellAgent::PerCard(vec![1])),
+        (&[true, true], &[true, true], false, TellAgent::Hidden),
+    ];
+    for (flags, waiting, pending, place) in waiting_cases {
+        let body = doing_with_waiting(flags, waiting);
+        assert_eq!(notes_pending(&body, true), pending, "{flags:?} waiting={waiting:?}");
+        assert_eq!(tell_agent(&body, true), place, "{flags:?} waiting={waiting:?}");
     }
     for body in [DetailBody::Todo { prev_open: None, is_next: true }, DetailBody::Dropped, DetailBody::Done { conclusion: None, took: None, files: Vec::new() }] {
         assert!(!notes_pending(&body, true), "no live sessions outside doing");

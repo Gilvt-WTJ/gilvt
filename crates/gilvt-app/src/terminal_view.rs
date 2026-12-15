@@ -491,12 +491,15 @@ impl TerminalView {
 
     /// Pastes `text` like ⌘V, then presses Return a moment later, so the agent's input box (Claude, Codex)
     /// takes it as one message instead of folding the Return into the paste. Only for an explicit user action
-    /// (the board's 「告诉正在做的 Agent」).
-    pub fn paste_and_submit(&mut self, text: &str, cx: &mut Context<Self>) {
+    /// (the board's 「告诉正在做的 Agent」). `on_submitted` runs only once the Return is written (not if the
+    /// view is gone by then).
+    pub fn paste_and_submit(&mut self, text: &str, on_submitted: impl FnOnce(&mut gpui::App) + 'static, cx: &mut Context<Self>) {
         self.paste_text(text);
         cx.spawn(async move |view, cx| {
             cx.background_executor().timer(Duration::from_millis(200)).await;
-            let _ = view.update(cx, |view, cx| view.type_text("\r".into(), cx));
+            if view.update(cx, |view, cx| view.type_text("\r".into(), cx)).is_ok() {
+                let _ = cx.update(on_submitted);
+            }
         })
         .detach();
     }

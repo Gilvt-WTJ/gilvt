@@ -266,11 +266,11 @@ pub fn focus_pane_anywhere(pane: PaneId, cx: &mut App) {
 
 /// Pastes `text` into terminal `pane` (whichever window has it) and submits it with Return. Call it outside
 /// window updates. False when no window has that terminal.
-pub fn submit_to_pane_anywhere(pane: PaneId, text: &str, cx: &mut App) -> bool {
+pub fn submit_to_pane_anywhere(pane: PaneId, text: &str, on_submitted: impl FnOnce(&mut App) + 'static, cx: &mut App) -> bool {
     let Some(w) = workspaces(cx).into_iter().find(|w| w.read(cx).is_ok_and(|ws| ws.has_pane(pane))) else { return false };
     w.update(cx, |ws, _, cx| match ws.panes.get(&pane) {
         Some(PaneView::Terminal(t)) => {
-            t.update(cx, |t, cx| t.paste_and_submit(text, cx));
+            t.update(cx, |t, cx| t.paste_and_submit(text, on_submitted, cx));
             true
         }
         _ => false,
