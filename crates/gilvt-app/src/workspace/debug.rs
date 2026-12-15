@@ -278,6 +278,7 @@ impl Workspace {
             .iter()
             .map(|d| ds::BoardDoingDebug { station: d.station, project: path_of(d.project), task: d.task, title: d.title.clone(), rect: rect(RectId::BoardDoingCard(d.station)), rect_jump: rect(RectId::BoardDoingJump(d.station)) })
             .collect();
+        let writable = cx.try_global::<crate::board::BoardState>().is_some_and(|s| s.access == gilvt_board::Access::ReadWrite);
         let detail = self.board_detail(b, here, cx).map(|(d, _)| {
             let (kind, live) = match &d.body {
                 DetailBody::Doing { live, .. } => (
@@ -291,6 +292,7 @@ impl Workspace {
                             waiting: l.waiting,
                             rect_jump: rect(RectId::BoardDetailJump(i)),
                             rect_inspector: rect(RectId::BoardDetailInspect(i)),
+                            rect_send_notes: rect(RectId::BoardDetailSendNotes(i)),
                         })
                         .collect(),
                 ),
@@ -309,8 +311,10 @@ impl Workspace {
                     reopen: rect(RectId::BoardDetailReopen),
                     open_review: rect(RectId::BoardDetailReview),
                     delete: rect(RectId::BoardDetailDelete),
+                    tell_agent: rect(RectId::BoardDetailTellAgent),
                 },
                 notes_rect: rect(RectId::BoardDetailNotes),
+                notes_pending: crate::board::detail_model::notes_pending(&d.body, writable),
             }
         });
         let filter = match crate::board::view::filter(b, snapshot) {

@@ -10,6 +10,7 @@ breaking changes; they are called out under **Changed**.
 ### Added
 
 - 项目看板：站的备注在 Agent 做到一半时被改了，Agent 在你下一条消息时会自动收到更新后的备注（Claude 与 Codex，只发一次，最多 600 字，超出提示用 `gilvt board show <id>` 看全文）；compact / resume 后的看板摘要里，进行中的站下面也带上备注（每站最多 5 行）。
+- 项目看板：站详情面板里，备注改过而正在做的 Agent 还没看到时，「要做什么 / 定了什么」下出现「告诉正在做的 Agent」，点一下把更新后的备注作为一条消息发进该 Agent 的输入框并回车（多个会话时每张会话卡片上一个「发送备注」）；发送后按钮消失，只读看板不显示。
 
 ## [0.8.0] - 2026-12-15
 

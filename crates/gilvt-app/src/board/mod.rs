@@ -37,6 +37,8 @@ pub struct BoardState {
     pub version: u64,
     board: Option<Board>,
     data_version: Option<i64>,
+    /// `notes_pending` answers per (card, agent, session), dropped on every refresh (the detail panel asks each frame).
+    notes_cache: RefCell<std::collections::HashMap<(CardId, String, String), bool>>,
 }
 
 impl Global for BoardState {}
@@ -59,11 +61,11 @@ pub fn init(cx: &mut App) {
                 Snapshot { projects: Vec::new() }
             });
             let data_version = board.data_version().ok();
-            BoardState { snapshot: Rc::new(snapshot), access, notice: open_notice(&opened, access), version: 0, board: Some(board), data_version }
+            BoardState { snapshot: Rc::new(snapshot), access, notice: open_notice(&opened, access), version: 0, board: Some(board), data_version, notes_cache: RefCell::default() }
         }
         Err(e) => {
             eprintln!("gilvt: board: {e}");
-            BoardState { snapshot: Rc::new(Snapshot { projects: Vec::new() }), access: Access::ReadWrite, notice: Some(e.to_string()), version: 0, board: None, data_version: None }
+            BoardState { snapshot: Rc::new(Snapshot { projects: Vec::new() }), access: Access::ReadWrite, notice: Some(e.to_string()), version: 0, board: None, data_version: None, notes_cache: RefCell::default() }
         }
     };
     cx.set_global(state);
@@ -98,6 +100,7 @@ fn refresh(cx: &mut App) {
     let state = cx.global_mut::<BoardState>();
     let Some(board) = &state.board else { return };
     state.data_version = board.data_version().ok();
+    state.notes_cache.borrow_mut().clear();
     match board.snapshot() {
         Ok(s) => {
             state.snapshot = Rc::new(s);
@@ -156,6 +159,38 @@ pub fn debug_store(cx: &App) -> crate::debug_state::BoardStoreDebug {
 /// One card's detail, read from the open board (None when it is gone or the board is not open).
 pub fn card_detail(id: CardId, cx: &App) -> Option<gilvt_board::CardDetail> {
     cx.try_global::<BoardState>()?.board.as_ref()?.card_detail(id).ok()
+}
+
+/// Card `id`'s notes changed since session `s` last saw them (false when the board is not open or read-only).
+pub fn notes_pending(id: CardId, s: &SessionRef, cx: &App) -> bool {
+    let Some(state) = cx.try_global::<BoardState>() else { return false };
+    if state.access != Access::ReadWrite {
+        return false;
+    }
+    let Some(board) = &state.board else { return false };
+    let key = (id, s.agent.clone(), s.session_id.clone());
+    if let Some(v) = state.notes_cache.borrow().get(&key) {
+        return *v;
+    }
+    let v = board.notes_changed_for(&s.agent, &s.session_id).is_ok_and(|u| u.iter().any(|u| u.id == id));
+    state.notes_cache.borrow_mut().insert(key, v);
+    v
+}
+
+/// The text 「告诉正在做的 Agent」 sends for card `id` to session `s` (the hook's wording), None when there is
+/// nothing new for it.
+pub fn notes_update_for(id: CardId, s: &SessionRef, cx: &App) -> Option<String> {
+    let board = cx.try_global::<BoardState>()?.board.as_ref()?;
+    let updates: Vec<_> = board.notes_changed_for(&s.agent, &s.session_id).ok()?.into_iter().filter(|u| u.id == id).collect();
+    (!updates.is_empty()).then(|| gilvt_board::notes_update_text(&updates))
+}
+
+/// Records that session `s` has seen card `id`'s current notes, then refreshes.
+pub fn mark_notes_seen(id: CardId, s: &SessionRef, cx: &mut App) -> Result<(), BoardError> {
+    let board = board_mut(cx).ok_or_else(not_open)?;
+    board.mark_notes_seen(&s.agent, &s.session_id, &[id])?;
+    refresh(cx);
+    Ok(())
 }
 
 /// The 「◈ 看板」 tab's pane: keyboard focus, view state and the scroll positions of its lines. Drawn by the

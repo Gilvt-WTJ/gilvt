@@ -255,10 +255,11 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `projects[].lines` | 数组 | 兼容 v1 的视图：每张任务卡片一项，与 `tasks` 同序：`{ task, title, rect, stations, rect_delete, rect_name }`。`task` 是任务卡片 id，未分组为 `null`；`rect` 是**任务卡片**（v1 是整条线）；`rect_delete` 是卡片标题右侧的「删除」，**只在指针停在卡片上时画出**（其余时候和未分组为 `null`）：用例先 `hover` 到 `rect` 或 `rect_name`，再等 `rect_delete != null` 后点击；`rect_name` 是卡片标题「#id 标题」（右键打开任务的菜单），未分组为 `null` |
 | `…stations` | 数组 | 任务卡片里的站：先已完成的（卡片折叠时它们的 `rect` 为 `null`），再进行中 / 待做（/ 已放弃，开了「显示已放弃」时）：`{ id, title, status, color_role, agents, rect, rect_delete, unread }`。`status`：`todo` / `doing` / `done` / `dropped`；`color_role`：圆点的颜色角色，等于状态名（`done` 绿、`doing` 强调色、`todo` / `dropped` 灰）；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 是站这一行（点击 = 选中；拖动排序，松开在某一行上 = 插到它前面）；`rect_delete` 是行右上角的 ×，**只在指针停在这一行上时画出**（否则 `null`）：用例先 `hover` 到 `rect`，再等它不为 `null` 后点击；`unread` = 已完成且还没看（标题后有蓝色小圆点）。只读看板（`board_store.access` 为 `read_only_newer`）不画任何删除入口 |
 | `doing` | 数组 | 顶部「正在进行」的卡片（经筛选后），按站最近活动倒序：`{ station, project, task, title, rect, rect_jump }`。`station` 是进行中站的卡片 id，`project` 是项目目录，`task` 是任务卡片 id（未分组为 `null`），`title` 是站标题；`rect` 是整张卡片（点击 = 选中该站）；`rect_jump` 是「跳到会话」（关联会话还在某个 pane 里时才有，否则 `null`），点击把那个 pane 的窗口和标签带到前面 |
-| `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect }` |
+| `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect, notes_pending }` |
 | `detail.kind` | 字符串 | `doing` / `todo` / `done` / `dropped`（决定下面哪些按钮存在） |
-| `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」 |
-| `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review, delete }`（`delete`：头部红色删除按钮，任何状态都有，只读看板为 `null`）：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应 |
+| `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」；`rect_send_notes`「发送备注」（站有多个活会话、且这个会话还没看到当前备注时才有，否则 `null`；点击把备注更新发进该会话并回车） |
+| `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review, delete }`（`delete`：头部红色删除按钮，任何状态都有，只读看板为 `null`）：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应。`tell_agent`：「要做什么 / 定了什么」下的「告诉正在做的 Agent」，只有一个活会话且它还没看到当前备注时才有（多个活会话时改用各卡片的 `rect_send_notes`），只读看板为 `null`；点击把与 hook 注入相同的备注更新发进该会话的 pane 并回车，之后按钮消失 |
+| `detail.notes_pending` | 布尔 | 有活会话还没看到当前备注（只读看板恒为 `false`）；发送后变为 `false` |
 | `detail.notes_rect` | rect 或 `null` | 「要做什么 / 定了什么」的文字（点击进入编辑；编辑时是输入框） |
 | `add_station_rects` | 数组 | 每张任务卡片底部的「＋ 加一站」：`[{ task, project, rect }]`（`project` 是项目目录） |
 | `chips` | 数组 | 看板上方的筛选项，按绘制顺序：`[{ kind, project, active, rect }]`。`kind`：`all`（「全部项目」）/ `project`（`project` 是项目目录，其余为 `null`）/ `unread`（「新完成（未读）M」，有未读或正在筛选时才有；筛选中只显示含未读站的任务并展开其已完成站，此时 `filter` 为 `null`）/ `dropped`（「显示已放弃」）/ `add_project`（末尾的「＋ 添加项目」，表单打开时 `active` 为 `true`）；`active` = 亮着（筛选中的项目，或已放弃正在显示）；`rect` 点击 = 切换（`add_project`：打开表单；只读看板上只显示「更新版本」提示） |
@@ -281,9 +282,9 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
         "agents": [{ "agent": "claude", "state": "running_tool" }], "rect": [420.0, 184.0, 164.0, 78.0] }] }] }],
   "detail": { "id": 12, "kind": "doing", "rect": [1000.0, 60.0, 340.0, 700.0],
     "live": [{ "agent": "claude", "session_id": "abc", "pane": 4, "waiting": false,
-      "rect_jump": [1012.0, 210.0, 72.0, 22.0], "rect_inspector": [1090.0, 210.0, 90.0, 22.0] }],
-    "buttons": { "start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": null },
-    "notes_rect": [1012.0, 300.0, 316.0, 24.0] },
+      "rect_jump": [1012.0, 210.0, 72.0, 22.0], "rect_inspector": [1090.0, 210.0, 90.0, 22.0], "rect_send_notes": null }],
+    "buttons": { "start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": null, "tell_agent": null },
+    "notes_rect": [1012.0, 300.0, 316.0, 24.0], "notes_pending": false },
   "confirm": null, "undo": { "text": "已删除 #13", "rect": [300.0, 720.0, 30.0, 18.0] }, "menu": null,
   "add_station_rects": [{ "task": 3, "project": "/Users/me/gilvt", "rect": [960.0, 190.0, 22.0, 22.0] }],
   "doing": [{ "station": 12, "project": "/Users/me/gilvt", "task": 3, "title": "写测试",

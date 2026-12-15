@@ -10,7 +10,7 @@ use std::time::{Duration, UNIX_EPOCH};
 use gilvt_board::{SessionRef, Status};
 use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedString};
 
-use super::detail_model::{event_label, Detail, DetailBody, LiveSession};
+use super::detail_model::{event_label, Detail, DetailBody, LiveSession, TellAgent};
 use super::{BoardPane, Editing};
 use crate::debug_state::rects::{self, RectId};
 use crate::pane_tree::PaneId;
@@ -203,6 +203,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
         )
         .child(mini);
 
+    let tell = super::detail_model::tell_agent(&d.body, writable);
     let body: AnyElement = match &d.body {
         DetailBody::Doing { live, gone } => {
             let mut s = section(t("正在做的会话", "Sessions working on it"), &k).id("board-detail-sessions");
@@ -210,7 +211,8 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 s = s.child(div().text_color(k.faint).child(t("还没有会话在做这一站", "No session is on this station yet")));
             }
             for (i, l) in live.iter().enumerate() {
-                s = s.child(session_card(i, l, &k, &mono, cx));
+                let send = matches!(&tell, TellAgent::PerCard(v) if v.contains(&i));
+                s = s.child(session_card(pane, id, i, l, send, &k, &mono, cx));
             }
             for (i, g) in gone.iter().enumerate() {
                 let r = g.clone();
@@ -326,7 +328,20 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 .into_any_element()
         }
     };
-    let notes = section(t("要做什么 / 定了什么", "What to do / what was decided"), &k).id("board-detail-notes").child(notes_body);
+    let mut notes = section(t("要做什么 / 定了什么", "What to do / what was decided"), &k).id("board-detail-notes").child(notes_body);
+    if let (TellAgent::One(i), DetailBody::Doing { live, .. }) = (&tell, &d.body) {
+        if let Some(l) = live.get(*i) {
+            let (session, target) = (l.session.clone(), l.pane);
+            notes = notes.child(
+                div().flex().child(
+                    button("board-detail-tell-agent", t("告诉正在做的 Agent", "Tell the Working Agent"), true, true, &k)
+                        .relative()
+                        .children(rects::recorder(RectId::BoardDetailTellAgent))
+                        .on_click(cx.listener(move |ws, _, _, cx| ws.board_tell_agent(pane, id, session.clone(), target, cx))),
+                ),
+            );
+        }
+    }
 
     // 经过.
     let mut history = section(t("经过", "History"), &k).id("board-detail-history");
@@ -381,7 +396,8 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
         .into_any_element()
 }
 
-fn session_card(n: usize, l: &LiveSession, k: &K, mono: &gpui::Font, cx: &mut Context<Workspace>) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn session_card(board: PaneId, card_id: gilvt_board::CardId, n: usize, l: &LiveSession, send_notes: bool, k: &K, mono: &gpui::Font, cx: &mut Context<Workspace>) -> AnyElement {
     let target = l.pane;
     let dot = match l.mark {
         Some(m) => hsla(m.color(&crate::theme::current(cx).ui)),
@@ -424,7 +440,16 @@ fn session_card(n: usize, l: &LiveSession, k: &K, mono: &gpui::Font, cx: &mut Co
                     .relative()
                     .children(rects::recorder(RectId::BoardDetailInspect(n)))
                     .on_click(cx.listener(move |ws, _, _, cx| ws.board_inspect(target, cx))),
-            ),
+            )
+            .when(send_notes, |row| {
+                let session = l.session.clone();
+                row.child(
+                    button(SharedString::from(format!("board-detail-send-notes-{target}")), t("发送备注", "Send Notes"), false, true, k)
+                        .relative()
+                        .children(rects::recorder(RectId::BoardDetailSendNotes(n)))
+                        .on_click(cx.listener(move |ws, _, _, cx| ws.board_tell_agent(board, card_id, session.clone(), target, cx))),
+                )
+            }),
     )
     .into_any_element()
 }

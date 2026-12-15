@@ -264,6 +264,20 @@ pub fn focus_pane_anywhere(pane: PaneId, cx: &mut App) {
     });
 }
 
+/// Pastes `text` into terminal `pane` (whichever window has it) and submits it with Return. Call it outside
+/// window updates. False when no window has that terminal.
+pub fn submit_to_pane_anywhere(pane: PaneId, text: &str, cx: &mut App) -> bool {
+    let Some(w) = workspaces(cx).into_iter().find(|w| w.read(cx).is_ok_and(|ws| ws.has_pane(pane))) else { return false };
+    w.update(cx, |ws, _, cx| match ws.panes.get(&pane) {
+        Some(PaneView::Terminal(t)) => {
+            t.update(cx, |t, cx| t.paste_and_submit(text, cx));
+            true
+        }
+        _ => false,
+    })
+    .unwrap_or(false)
+}
+
 /// The sidebar's 「精简模式」 tag: focuses `pane` like a row click and shows the inspector's 「过程」 tab (its status
 /// card says why the session runs in lite mode). Call it outside window updates.
 pub fn inspect_pane_anywhere(pane: PaneId, cx: &mut App) {

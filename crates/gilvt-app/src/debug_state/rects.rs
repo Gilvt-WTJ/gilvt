@@ -233,6 +233,10 @@ pub enum RectId {
     BoardDetailJump(usize),
     /// 「过程检查器」 of the n-th session card.
     BoardDetailInspect(usize),
+    /// The detail panel's 「告诉正在做的 Agent」 (one live session).
+    BoardDetailTellAgent,
+    /// 「发送备注」 of the n-th session card (several live sessions).
+    BoardDetailSendNotes(usize),
     /// The 「看板 4/9」 on the header of sidebar section n.
     SidebarBoardProgress(usize),
     /// The 「看板 #5 …」 row under the inspector's status card.

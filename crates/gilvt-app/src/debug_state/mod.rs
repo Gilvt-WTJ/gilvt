@@ -501,6 +501,8 @@ pub struct BoardDetailDebug {
     pub buttons: BoardDetailButtons,
     /// The 「要做什么 / 定了什么」 text (a click edits it).
     pub notes_rect: Option<Rect4>,
+    /// A live session has not seen the current notes (the board is writable).
+    pub notes_pending: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -514,6 +516,8 @@ pub struct BoardLiveDebug {
     pub rect_jump: Option<Rect4>,
     /// 「过程检查器」
     pub rect_inspector: Option<Rect4>,
+    /// 「发送备注」 (several live sessions, this one has not seen the notes).
+    pub rect_send_notes: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -528,6 +532,8 @@ pub struct BoardDetailButtons {
     pub open_review: Option<Rect4>,
     /// The red delete button in the head (any status; null on a read-only board).
     pub delete: Option<Rect4>,
+    /// 「告诉正在做的 Agent」 (one live session that has not seen the notes).
+    pub tell_agent: Option<Rect4>,
 }
 
 /// `windows[].inspector.board_row`: 「看板 #5 …」 under the status card.

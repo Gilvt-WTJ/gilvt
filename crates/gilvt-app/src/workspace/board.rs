@@ -650,6 +650,7 @@ impl Workspace {
     /// The detail panel of the board pane's selected station (None: nothing selected, or it is gone).
     pub(crate) fn board_detail(&self, b: &BoardPane, here: gpui::WindowId, cx: &App) -> Option<(Detail, bool)> {
         let d = b.selected_detail(cx)?;
+        let card = d.card.id;
         let agents = cx.try_global::<Agents>();
         let clock = crate::inspector::model::Clock::now();
         let live = |r: &SessionRef| -> Option<LiveSession> {
@@ -677,6 +678,7 @@ impl Workspace {
                 mark: super::marks::session_mark(s),
                 last_event: view.as_ref().and_then(|v| crate::inspector::timeline_model::last_event_line(&v.turns)),
                 todo,
+                notes_pending: crate::board::notes_pending(card, r, cx),
             })
         };
         let files = |r: &SessionRef| agents.map(|a| session_files(a, r)).unwrap_or_default();
@@ -686,6 +688,29 @@ impl Workspace {
     /// 「跳到 pane」: the pane's window and tab come to the front.
     pub(crate) fn board_jump(&mut self, pane: PaneId, cx: &mut Context<Self>) {
         cx.defer(move |cx| super::focus_pane_anywhere(pane, cx));
+    }
+
+    /// 「告诉正在做的 Agent」 / 「发送备注」: the station's updated notes go into the session's pane as one message
+    /// (the hook's wording), then the session counts as having seen them.
+    pub(crate) fn board_tell_agent(&mut self, board: PaneId, id: CardId, session: SessionRef, pane: PaneId, cx: &mut Context<Self>) {
+        cx.defer(move |cx| {
+            let Some(text) = crate::board::notes_update_for(id, &session, cx) else { return };
+            let result = if super::submit_to_pane_anywhere(pane, &text, cx) {
+                crate::board::mark_notes_seen(id, &session, cx).map_err(|e| e.to_string())
+            } else {
+                Err(crate::i18n::text("会话的 pane 已不在", "The session's pane is gone").to_string())
+            };
+            if let Err(e) = result {
+                for w in super::workspaces(cx) {
+                    let _ = w.update(cx, |ws, _, cx| {
+                        if let Some(ui) = ws.board_ui_mut(board) {
+                            ui.error = Some(e.clone());
+                            cx.notify();
+                        }
+                    });
+                }
+            }
+        });
     }
 
     /// 「过程检查器」: the pane, with the inspector on 「过程」.

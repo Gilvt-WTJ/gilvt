@@ -47,6 +47,8 @@ pub struct LiveSession {
     pub last_event: Option<String>,
     /// 「TODO · 2/5 · <current item>」.
     pub todo: Option<String>,
+    /// The station's notes changed since this session last saw them (board notes, `notes_changed_for`).
+    pub notes_pending: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -71,6 +73,35 @@ pub struct Detail {
     pub notes: String,
     pub history: Vec<HistoryRow>,
     pub body: DetailBody,
+}
+
+/// Where 「告诉正在做的 Agent」 shows (spec 2026-12-15 「告诉正在做的 Agent」按钮).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TellAgent {
+    /// No button: no live session, all have seen the notes, or the board is read-only.
+    Hidden,
+    /// One live session that has not seen them: one button in the notes section.
+    One(usize),
+    /// Several live sessions: 「发送备注」 on each of these cards (indexes into `live`).
+    PerCard(Vec<usize>),
+}
+
+/// `detail.notes_pending`: a live session has not seen the current notes (never on a read-only board).
+pub fn notes_pending(body: &DetailBody, writable: bool) -> bool {
+    tell_agent(body, writable) != TellAgent::Hidden
+}
+
+pub fn tell_agent(body: &DetailBody, writable: bool) -> TellAgent {
+    let DetailBody::Doing { live, .. } = body else { return TellAgent::Hidden };
+    if !writable {
+        return TellAgent::Hidden;
+    }
+    let pending: Vec<usize> = live.iter().enumerate().filter(|(_, l)| l.notes_pending).map(|(i, _)| i).collect();
+    match (live.len(), pending.is_empty()) {
+        (_, true) => TellAgent::Hidden,
+        (1, false) => TellAgent::One(0),
+        _ => TellAgent::PerCard(pending),
+    }
 }
 
 fn finished(s: Status) -> bool {

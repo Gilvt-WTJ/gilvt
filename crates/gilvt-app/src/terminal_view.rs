@@ -489,6 +489,18 @@ impl TerminalView {
         self.session.write_input(encode_paste(text, self.mode()));
     }
 
+    /// Pastes `text` like ⌘V, then presses Return a moment later, so the agent's input box (Claude, Codex)
+    /// takes it as one message instead of folding the Return into the paste. Only for an explicit user action
+    /// (the board's 「告诉正在做的 Agent」).
+    pub fn paste_and_submit(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.paste_text(text);
+        cx.spawn(async move |view, cx| {
+            cx.background_executor().timer(Duration::from_millis(200)).await;
+            let _ = view.update(cx, |view, cx| view.type_text("\r".into(), cx));
+        })
+        .detach();
+    }
+
     /// An ssh pane at the remote shell's prompt with nothing queued to type (R2a §5.6).
     pub fn remote_idle(&self) -> bool {
         let fg = self.session.foreground_name();

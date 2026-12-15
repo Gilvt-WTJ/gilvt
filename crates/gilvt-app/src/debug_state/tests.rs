@@ -1046,9 +1046,10 @@ fn board_debug() -> BoardDebug {
             id: 5,
             kind: "doing",
             rect: r(3.0),
-            live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None }],
-            buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0), delete: None },
+            live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None, rect_send_notes: r(23.0) }],
+            buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0), delete: None, tell_agent: None },
             notes_rect: r(6.0),
+            notes_pending: true,
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
@@ -1088,8 +1089,11 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["lines"][0]["rect_name"], json!([16.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["menu"], json!({"kind": "project", "id": 2, "items": [{"id": 7, "label": "从看板移除…", "rect": [18.0, 10.0, 20.0, 10.0]}]}));
     assert_eq!(b["detail"]["kind"], "doing");
-    assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null}));
-    assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null}));
+    assert_eq!(b["detail"]["notes_pending"], true);
+    assert_eq!(b["detail"]["buttons"]["tell_agent"], json!(null));
+    assert_eq!(b["detail"]["live"][0]["rect_send_notes"], json!([23.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null, "rect_send_notes": [23.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null, "tell_agent": null}));
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));

@@ -41,6 +41,7 @@ fn live_one(r: &SessionRef) -> Option<LiveSession> {
         mark: None,
         last_event: Some("Bash cargo test".into()),
         todo: None,
+        notes_pending: false,
     })
 }
 
@@ -128,4 +129,36 @@ fn start_prompt_command_quotes_prompt() {
     let quoted = shell_quote(&prompt);
     assert!(quoted.starts_with('\''), "{quoted}");
     assert!(cmd.ends_with(&format!("claude {quoted}")), "{cmd}");
+}
+
+fn doing_with(pending: &[bool]) -> DetailBody {
+    let live = pending
+        .iter()
+        .enumerate()
+        .map(|(i, p)| LiveSession { notes_pending: *p, pane: i as u64, ..live_one(&sref("s1")).unwrap() })
+        .collect();
+    DetailBody::Doing { live, gone: vec![sref("gone")] }
+}
+
+#[test]
+fn notes_pending_truth_table() {
+    // (live sessions' pending flags, writable) -> (notes_pending, placement)
+    let cases: Vec<(&[bool], bool, bool, TellAgent)> = vec![
+        (&[], true, false, TellAgent::Hidden),
+        (&[false], true, false, TellAgent::Hidden),
+        (&[true], true, true, TellAgent::One(0)),
+        (&[true], false, false, TellAgent::Hidden),
+        (&[false, false], true, false, TellAgent::Hidden),
+        (&[false, true], true, true, TellAgent::PerCard(vec![1])),
+        (&[true, true], true, true, TellAgent::PerCard(vec![0, 1])),
+        (&[true, true], false, false, TellAgent::Hidden),
+    ];
+    for (flags, writable, pending, place) in cases {
+        let body = doing_with(flags);
+        assert_eq!(notes_pending(&body, writable), pending, "{flags:?} writable={writable}");
+        assert_eq!(tell_agent(&body, writable), place, "{flags:?} writable={writable}");
+    }
+    for body in [DetailBody::Todo { prev_open: None, is_next: true }, DetailBody::Dropped, DetailBody::Done { conclusion: None, took: None, files: Vec::new() }] {
+        assert!(!notes_pending(&body, true), "no live sessions outside doing");
+    }
 }
