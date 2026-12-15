@@ -239,10 +239,11 @@ impl Workspace {
                                 })
                                 .collect(),
                             rect_delete: l.task.and_then(|t| rect(RectId::BoardLineDelete(t))),
+                            rect_name: l.task.and_then(|t| rect(RectId::BoardLineName(t))),
                         }
                     })
                     .collect();
-                ds::BoardProjectDebug { path: path_of(p.id), name: p.name.clone(), missing: p.missing, progress: [progress.0, progress.1], lines }
+                ds::BoardProjectDebug { path: path_of(p.id), name: p.name.clone(), missing: p.missing, progress: [progress.0, progress.1], lines, rect: rect(RectId::BoardProject(p.id)) }
             })
             .collect();
         let detail = self.board_detail(b, here, cx).map(|(d, _)| {
@@ -303,7 +304,15 @@ impl Workspace {
             rect_no: rect(RectId::BoardConfirmNo),
         });
         let undo = b.ui.pending_delete.as_ref().map(|p| ds::BoardUndoDebug { text: p.label.clone(), rect: rect(RectId::BoardUndo) });
-        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo })
+        let menu = b.ui.menu.as_ref().map(|m| {
+            let (kind, id) = match *m {
+                crate::board::BoardMenu::Station { id, .. } => ("station", id),
+                crate::board::BoardMenu::Project { id, .. } => ("project", id),
+            };
+            let items = crate::board::view::menu_entries(m, snapshot).into_iter().map(|(i, label)| ds::BoardMenuItemDebug { id: i, label, rect: rect(RectId::BoardMenuItem(i)) }).collect();
+            ds::BoardMenuDebug { kind, id, items }
+        });
+        Some(ds::BoardDebug { pane, filter: model.filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu })
     }
 
     /// The editor panes of every tab, in tab then layout order.

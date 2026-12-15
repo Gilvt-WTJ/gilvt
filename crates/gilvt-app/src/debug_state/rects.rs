@@ -193,6 +193,12 @@ pub enum RectId {
     BoardConfirmNo,
     /// 「撤销」 of the undo note under the map.
     BoardUndo,
+    /// A project's heading on the board map (project id): the right-click target.
+    BoardProject(i64),
+    /// The task name block on the left of a board line (task card id).
+    BoardLineName(i64),
+    /// Item n of the board's right-click menu (the `board-menu-item` id).
+    BoardMenuItem(usize),
     /// The detail panel's delete button.
     BoardDetailDelete,
     /// The board's station detail panel.

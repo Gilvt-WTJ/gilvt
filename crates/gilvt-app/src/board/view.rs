@@ -402,6 +402,8 @@ fn project_section(pane: PaneId, b: &BoardPane, s: &ProjectSection, motion: bool
     let name = s.name.clone();
     let mut head = div()
         .id(("board-project", id as usize))
+        .relative()
+        .children(rects::recorder(RectId::BoardProject(id)))
         .flex()
         .items_center()
         .gap_2()
@@ -467,6 +469,7 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
     let green = hsla(crate::theme::current(cx).ui.done.ring);
     name = name.child(div().mt(px(4.)).w_full().h(px(4.)).rounded_full().bg(with_alpha_h(k.rule, 0.8)).child(div().h_full().w(relative(share)).rounded_full().bg(green)));
     if let Some(t) = task {
+        name = name.relative().children(rects::recorder(RectId::BoardLineName(t)));
         name = name.on_hover(cx.listener(move |ws, on: &bool, _, cx| ws.board_hover(pane, t, true, *on, cx)));
         // The task's own menu (status, rename, delete), as on a station.
         name = name.on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
@@ -698,6 +701,8 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
     let item = |i: usize, label: String, dot: Option<Hsla>, checked: bool, danger: bool| {
         div()
             .id(("board-menu-item", i))
+            .relative()
+            .children(rects::recorder(RectId::BoardMenuItem(i)))
             .flex()
             .items_center()
             .gap(px(8.))
@@ -776,4 +781,26 @@ fn find_card(snap: &gilvt_board::Snapshot, id: CardId) -> Option<(String, Option
         }
     }
     None
+}
+
+/// The board menu's items as drawn: `(board-menu-item id, label)`, in order. Kept beside [`menu_overlay`] for DebugState.
+pub(crate) fn menu_entries(menu: &BoardMenu, snap: &gilvt_board::Snapshot) -> Vec<(usize, String)> {
+    match *menu {
+        BoardMenu::Station { id, .. } => {
+            let status = find_card(snap, id).and_then(|c| c.1);
+            let mut v: Vec<(usize, String)> = vec![
+                (0, crate::i18n::text("标为待做", "Mark To Do").into()),
+                (1, crate::i18n::text("标为进行中", "Mark Doing").into()),
+                (2, crate::i18n::text("标为完成", "Mark Done").into()),
+                (3, crate::i18n::text("放弃", "Drop").into()),
+                (4, crate::i18n::text("改名…", "Rename…").into()),
+            ];
+            if status == Some(Status::Todo) {
+                v.push((6, crate::i18n::text("新建 Agent 开始做", "Start in New Agent").into()));
+            }
+            v.push((5, crate::i18n::text("删除…", "Delete…").into()));
+            v
+        }
+        BoardMenu::Project { .. } => vec![(0, crate::i18n::text("改名…", "Rename…").into()), (7, crate::i18n::text("从看板移除…", "Remove from Board…").into())],
+    }
 }

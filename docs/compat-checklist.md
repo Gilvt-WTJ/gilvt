@@ -716,10 +716,10 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK22 | git 仓库里看板没有未完成事项，启动 fake claude；再在非 git 目录启动 | git 仓库里 SessionStart 注入以「[gilvt 项目看板 · <项目>] 这个项目在看板上还没有未完成的事项。」开头的用法提示；非 git 目录没有注入 | [AK22](../tests/gui/cases/AK/AK22.md) |
 | AK23 | 看板上点「＋ 添加项目」，目录预填当前仓库，输入任务标题 ⏎ | 表单关闭，筛选为该项目，新任务线出现并被选中；`gilvt board list` 可见；「选择文件夹…」是系统对话框，在用例 judge 里手动确认 | [AK23](../tests/gui/cases/AK/AK23.md) |
 | AK24 | 添加项目时目录不存在，⏎ | 表单保持打开并显示红字；看板与 `gilvt board list` 都没有新项目；Esc 取消什么都不写 | [AK24](../tests/gui/cases/AK/AK24.md) |
-| AK25 | 一条任务线上待做 / 进行中 / 完成 / 放弃四站，加一个长标题站 | 每站 `color_role` 等于 `status`（完成绿、进行中强调色、其余灰）；长标题站宽 140，两行后省略 | [AK25](../tests/gui/cases/AK/AK25.md) |
+| AK25 | 一条任务线上待做 / 进行中 / 完成 / 放弃四站，加一个长标题站 | 每站 `color_role` 等于 `status`（完成绿、进行中强调色、其余灰）；长标题站宽不变（记录的站外框 164），两行后省略 | [AK25](../tests/gui/cases/AK/AK25.md) |
 | AK26 | 指针停在站上点 × → 删除 → 撤销；再删一次等 6 秒 | 撤销后站回来且 `gilvt board list` 可见；第二次 5 秒后写库，list 中消失 | [AK26](../tests/gui/cases/AK/AK26.md) |
 | AK27 | 任务名上的「删除」：「只删任务」与「连同 N 个站一起删除」 | 前者站移到未分组线；后者任务与站都消失；写库后 `gilvt board list` 一致 | [AK27](../tests/gui/cases/AK/AK27.md) |
-| AK28 | 项目标题右键「从看板移除…」→ 移除 | 项目从 `projects` 和筛选项里消失，`filter == null`；5 秒后写库，`gilvt board list` 没有它 | [AK28](../tests/gui/cases/AK/AK28.md) 手动（项目标题与看板右键菜单没有 DebugState rect，右键和点菜单项由人做，其余自动断言） |
+| AK28 | 项目标题右键「从看板移除…」→ 移除 | 项目从 `projects` 和筛选项里消失，`filter == null`；5 秒后写库，`gilvt board list` 没有它 | [AK28](../tests/gui/cases/AK/AK28.md) |
 | AK29 | 站详情头部的删除按钮 → 删除 | 详情关闭（`detail == null`），站从线上消失 | [AK29](../tests/gui/cases/AK/AK29.md) |
 
 ## 已知限制（M1）

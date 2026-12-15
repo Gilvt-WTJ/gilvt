@@ -295,6 +295,26 @@ pub struct BoardDebug {
     pub confirm: Option<BoardConfirmDebug>,
     /// 「已删除 #12 · 撤销」 under the map; null outside a delete's undo window.
     pub undo: Option<BoardUndoDebug>,
+    /// The board's right-click menu; null when closed.
+    pub menu: Option<BoardMenuDebug>,
+}
+
+/// `windows[].board.menu`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardMenuDebug {
+    /// `station` (a station or a task name) / `project` (a project heading).
+    pub kind: &'static str,
+    /// The card id or project id.
+    pub id: i64,
+    pub items: Vec<BoardMenuItemDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardMenuItemDebug {
+    /// The `board-menu-item` id: 0–3 status, 4 rename, 5 delete, 6 start, 7 remove project (0 = rename on a project).
+    pub id: usize,
+    pub label: String,
+    pub rect: Option<Rect4>,
 }
 
 /// `windows[].board.confirm`.
@@ -356,6 +376,8 @@ pub struct BoardProjectDebug {
     /// [done, total] of its non-dropped stations; [0, 0] without any.
     pub progress: [usize; 2],
     pub lines: Vec<BoardLineDebug>,
+    /// The project's heading (its name): right-click opens the project menu.
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -367,6 +389,8 @@ pub struct BoardLineDebug {
     pub stations: Vec<BoardStationDebug>,
     /// The trash button after the task name, drawn only while the pointer is on the name (null otherwise, and on 未分组).
     pub rect_delete: Option<Rect4>,
+    /// The task name block on the left (hover target for `rect_delete`, right-click opens the task's menu); null on 未分组.
+    pub rect_name: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

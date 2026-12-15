@@ -248,9 +248,9 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `filter` | 字符串或 `null` | 亮着的项目筛选项：项目目录；`null` = 全部项目 |
 | `selected` | 数字或 `null` | 选中的站（卡片 id） |
 | `show_dropped` | 布尔 | 「显示已放弃」开着 |
-| `projects` | 数组 | 线路图里的项目（经筛选后），`{ path, name, missing, progress, lines }`：`progress` 是 `[done, total]`（不含已放弃，没有站时 `[0, 0]`），`missing` = 目录不存在 |
-| `projects[].lines` | 数组 | 项目下的线路：`{ task, title, rect, stations }`。`task` 是任务卡片 id，未分组线为 `null`；`rect` 是整行；`rect_delete` 是任务名右侧的垃圾桶按钮，**只在指针停在任务名上时画出**（其余时候和未分组线为 `null`）：用例先 `move` 到任务名，再等 `rect_delete != null` 后点击 |
-| `…stations` | 数组 | 一条线上的站：`{ id, title, status, color_role, agents, rect }`。`status`：`todo` / `doing` / `done` / `dropped`；`color_role`：圆点的颜色角色，等于状态名（`done` 绿、`doing` 强调色、`todo` / `dropped` 灰）；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 点击 = 选中；`rect_delete` 是右上角的 ×，**只在指针停在站上时画出**（否则 `null`）：用例先 `move` 到 `rect`，再等它不为 `null` 后点击。只读看板（`board_store.access` 为 `read_only_newer`）不画任何删除入口 |
+| `projects` | 数组 | 线路图里的项目（经筛选后），`{ path, name, missing, progress, lines, rect }`：`rect` 是项目标题（名字那一行，右键打开项目菜单）；`progress` 是 `[done, total]`（不含已放弃，没有站时 `[0, 0]`），`missing` = 目录不存在 |
+| `projects[].lines` | 数组 | 项目下的线路：`{ task, title, rect, stations }`。`task` 是任务卡片 id，未分组线为 `null`；`rect` 是整行；`rect_delete` 是任务名右侧的垃圾桶按钮，**只在指针停在任务名上时画出**（其余时候和未分组线为 `null`）：用例先 `hover` 到 `rect_name`，再等 `rect_delete != null` 后点击；`rect_name` 是线左侧的任务名块（标题、项目 · 进度、进度条；右键打开任务的菜单），未分组线为 `null` |
+| `…stations` | 数组 | 一条线上的站：`{ id, title, status, color_role, agents, rect }`。`status`：`todo` / `doing` / `done` / `dropped`；`color_role`：圆点的颜色角色，等于状态名（`done` 绿、`doing` 强调色、`todo` / `dropped` 灰）；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 点击 = 选中；`rect_delete` 是右上角的 ×，**只在指针停在站上时画出**（否则 `null`）：用例先 `hover` 到 `rect`，再等它不为 `null` 后点击。只读看板（`board_store.access` 为 `read_only_newer`）不画任何删除入口 |
 | `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect }` |
 | `detail.kind` | 字符串 | `doing` / `todo` / `done` / `dropped`（决定下面哪些按钮存在） |
 | `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」 |
@@ -261,6 +261,7 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `add_project` | 对象或 `null` | 「＋ 添加项目」表单，关闭时为 `null`：`{ dir, title, error, rect_dir, rect_title, rect_pick }`。`dir` / `title` 是两个输入框当前的文字（`dir` 打开时预填最近聚焦的终端 pane 的 cwd，后台规整成项目根后回填，用户改过就不回填）；`error` 是表单里的红字（目录不存在 / 不是目录 / 相对路径 / 标题为空），无则 `null`；`rect_dir` / `rect_title` 是两个输入框，`rect_pick` 是「选择文件夹…」（系统对话框）。⏎ 提交：成功后表单关闭、`filter` 变为该项目、`selected` 为新任务；Esc 取消，什么都不写 |
 | `confirm` | 对象或 `null` | 删除确认条，没显示时 `null`：`{ kind, id, rect_yes, rect_task_only, rect_no }`。`kind`：`card`（站）/ `task`（任务）/ `project`（项目，由项目名右键「从看板移除…」打开，菜单项 id `board-menu-item` 7）；`id` 是卡片 id 或项目 id；`rect_yes` 是「删除」/「连同 N 个站一起删除」/「移除」，`rect_task_only` 是「只删任务，站移到未分组」（只有 `task`），`rect_no` 是「取消」（Esc 同） |
 | `undo` | 对象或 `null` | 确认删除后、真正写库前 5 秒的「已删除 #id · 撤销」提示：`{ text, rect }`。`text` 是「已删除 #12」或「已移除「名称」」，`rect` 是「撤销」。这期间被删对象已从 `projects` / `chips` 里拿掉（选中的站被删则 `selected` 为 `null`，筛选的项目被删则 `filter` 为 `null`），但数据库里还在（`board_store.cards` 不变）；5 秒到、看板 pane 关闭或应用退出时写库，再删一个会立即写入前一个。点「撤销」恢复显示，什么都不写 |
+| `menu` | 对象或 `null` | 看板自己的右键菜单（不是 `context_menu`），没打开时 `null`：`{ kind, id, items: [{ id, label, rect }] }`。`kind`：`station`（站或任务名上右键，`id` 是卡片 id）/ `project`（项目标题上右键，`id` 是项目 id）；`items` 按菜单顺序，`id` 是固定的 `board-menu-item` 编号：站 / 任务菜单 0–3 标为待做 / 进行中 / 完成 / 放弃、4 改名…、6 新建 Agent 开始做（只有待做）、5 删除…；项目菜单 0 改名…、7 从看板移除… |
 
 例：
 
@@ -276,7 +277,7 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
       "rect_jump": [1012.0, 210.0, 72.0, 22.0], "rect_inspector": [1090.0, 210.0, 90.0, 22.0] }],
     "buttons": { "start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": null },
     "notes_rect": [1012.0, 300.0, 316.0, 24.0] },
-  "confirm": null, "undo": { "text": "已删除 #13", "rect": [300.0, 720.0, 30.0, 18.0] },
+  "confirm": null, "undo": { "text": "已删除 #13", "rect": [300.0, 720.0, 30.0, 18.0] }, "menu": null,
   "add_station_rects": [{ "task": 3, "project": "/Users/me/gilvt", "rect": [960.0, 190.0, 22.0, 22.0] }]
 }
 ```

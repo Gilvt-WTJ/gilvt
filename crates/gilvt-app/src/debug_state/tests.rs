@@ -1031,7 +1031,9 @@ fn board_debug() -> BoardDebug {
                     rect_delete: r(12.0),
                 }],
                 rect_delete: None,
+                rect_name: r(16.0),
             }],
+            rect: r(17.0),
         }],
         detail: Some(BoardDetailDebug {
             id: 5,
@@ -1046,6 +1048,7 @@ fn board_debug() -> BoardDebug {
         add_project: Some(BoardAddProjectDebug { dir: "/p/new".into(), title: "第一件事".into(), error: Some("目录不存在".into()), rect_dir: r(10.0), rect_title: r(11.0), rect_pick: None }),
         confirm: Some(BoardConfirmDebug { kind: "task", id: 3, rect_yes: r(13.0), rect_task_only: r(14.0), rect_no: None }),
         undo: Some(BoardUndoDebug { text: "已删除 #3".into(), rect: r(15.0) }),
+        menu: Some(BoardMenuDebug { kind: "project", id: 2, items: vec![BoardMenuItemDebug { id: 7, label: "从看板移除…".into(), rect: r(18.0) }] }),
     }
 }
 
@@ -1066,6 +1069,9 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
     assert_eq!(b["confirm"], json!({"kind": "task", "id": 3, "rect_yes": [13.0, 10.0, 20.0, 10.0], "rect_task_only": [14.0, 10.0, 20.0, 10.0], "rect_no": null}));
     assert_eq!(b["undo"], json!({"text": "已删除 #3", "rect": [15.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["projects"][0]["rect"], json!([17.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["projects"][0]["lines"][0]["rect_name"], json!([16.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["menu"], json!({"kind": "project", "id": 2, "items": [{"id": 7, "label": "从看板移除…", "rect": [18.0, 10.0, 20.0, 10.0]}]}));
     assert_eq!(b["detail"]["kind"], "doing");
     assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null}));
     assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null}));
