@@ -249,7 +249,12 @@ impl Workspace {
             weak.update(cx, |ws, cx| ws.should_close_window(window, cx)).unwrap_or(true)
         });
         // A closed window drops its panes without close_pane: end their ssh links too.
-        cx.on_release(|ws: &mut Self, cx| ws.panes.values().for_each(|v| end_remote_link(v, cx))).detach();
+        // A board's delete still in its undo window is written then (window closed, last tab removed, quit).
+        cx.on_release(|ws: &mut Self, cx| {
+            ws.panes.values().for_each(|v| board::board_pane_removed(v, cx));
+            ws.panes.values().for_each(|v| end_remote_link(v, cx));
+        })
+        .detach();
         Self {
             tabs: Vec::new(),
             active: 0,

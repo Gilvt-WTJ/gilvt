@@ -184,7 +184,8 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                             .relative()
                             .children(rects::recorder(RectId::BoardDetailDelete))
                             .flex_none()
-                            .size(px(24.))
+                            .h(px(24.))
+                            .px(px(8.))
                             .rounded(px(5.))
                             .border_1()
                             .border_color(Hsla { a: 0.5, ..k.removed })
@@ -195,7 +196,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                             .text_color(k.removed)
                             .cursor_pointer()
                             .hover(|st| st.bg(Hsla { a: 0.12, ..k.removed }))
-                            .child("🗑")
+                            .child(t("删除", "Delete"))
                             .on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete(pane, id, title.clone(), cx))),
                     )
                 }),

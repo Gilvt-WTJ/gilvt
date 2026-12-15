@@ -375,7 +375,9 @@ fn delete_button(id: SharedString, rect: RectId, glyph: &'static str, k: &Colors
         .relative()
         .children(rects::recorder(rect))
         .flex_none()
-        .size(px(18.))
+        .min_w(px(18.))
+        .h(px(18.))
+        .px(px(3.))
         .rounded(px(4.))
         .flex()
         .items_center()
@@ -449,7 +451,7 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
     if let Some(t) = task.filter(|t| b.ui.hover_task == Some(*t) && writable(cx)) {
         let line_title = line.title.clone();
         title_row = title_row.child(
-            delete_button(SharedString::from(format!("board-line-delete-{t}")), RectId::BoardLineDelete(t), "🗑", k).on_click(cx.listener(move |ws, _, _, cx| {
+            delete_button(SharedString::from(format!("board-line-delete-{t}")), RectId::BoardLineDelete(t), crate::i18n::text("删除", "Delete"), k).on_click(cx.listener(move |ws, _, _, cx| {
                 cx.stop_propagation();
                 ws.board_ask_delete(pane, t, line_title.clone(), cx)
             })),
