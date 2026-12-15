@@ -48,6 +48,14 @@ pub enum Op {
     Delete {
         id: CardId,
     },
+    /// Deletes a task together with its changes (unlike `Delete`, which keeps them as ungrouped).
+    DeleteTree {
+        id: CardId,
+    },
+    /// Removes a project and every card in it from the board.
+    DeleteProject {
+        project: ProjectId,
+    },
     Link {
         id: CardId,
     },
@@ -62,6 +70,8 @@ pub struct Applied {
     /// The cards created or touched, in input order.
     pub ids: Vec<CardId>,
     pub project: ProjectId,
+    /// What the write removed that can no longer be read back (a deleted project's name), for the message.
+    pub label: Option<String>,
 }
 
 const STEP: i64 = 1000;
@@ -107,7 +117,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             let (project, parent_id) = target(tx, project_dir, *parent, now)?;
             let kind = if *task { Kind::Task } else { Kind::Change };
             let id = insert_card(tx, project, parent_id, kind, &title, note.as_deref().unwrap_or(""), now, by)?;
-            Ok(Applied { ids: vec![id], project })
+            Ok(Applied { ids: vec![id], project, label: None })
         }
         Op::AddMany { project_dir, parent, titles } => {
             let titles: Vec<String> = titles.iter().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()).collect();
@@ -119,7 +129,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             for t in &titles {
                 ids.push(insert_card(tx, project, parent_id, Kind::Change, t, "", now, by)?);
             }
-            Ok(Applied { ids, project })
+            Ok(Applied { ids, project, label: None })
         }
         Op::SetStatus { id, status, note } => {
             let c = card_row(tx, *id)?;
@@ -138,7 +148,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             if let Some(role) = role {
                 add_link(tx, *id, by, role, now)?;
             }
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::Note { id, text } => {
             let c = card_row(tx, *id)?;
@@ -148,12 +158,12 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             }
             add_event(tx, *id, now, "note", text, by)?;
             touch(tx, *id, now)?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::SetNotes { id, text } => {
             let c = card_row(tx, *id)?;
             tx.execute("UPDATE cards SET notes = ?1, updated_at = ?2 WHERE id = ?3", params![text, now, id])?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::Rename { id, title } => {
             let c = card_row(tx, *id)?;
@@ -161,13 +171,13 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             let old: String = tx.query_row("SELECT title FROM cards WHERE id = ?1", [id], |r| r.get(0))?;
             tx.execute("UPDATE cards SET title = ?1, updated_at = ?2 WHERE id = ?3", params![title, now, id])?;
             add_event(tx, *id, now, "renamed", &format!("{old} → {title}"), by)?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::Move { id, parent, before } => {
             let c = card_row(tx, *id)?;
             move_card(tx, *id, &c, *parent, *before, now)?;
             add_event(tx, *id, now, "moved", &parent.map(|p| format!("→ #{p}")).unwrap_or_default(), by)?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::Delete { id } => {
             let c = card_row(tx, *id)?;
@@ -176,13 +186,42 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             tx.execute("DELETE FROM events WHERE card_id = ?1", [id])?;
             tx.execute("DELETE FROM card_sessions WHERE card_id = ?1", [id])?;
             tx.execute("DELETE FROM cards WHERE id = ?1", [id])?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
+        }
+        Op::DeleteTree { id } => {
+            let c = card_row(tx, *id)?;
+            let mut ids = vec![*id];
+            let mut q = tx.prepare("SELECT id FROM cards WHERE parent_id = ?1 ORDER BY \"order\", id")?;
+            for child in q.query_map([id], |r| r.get::<_, CardId>(0))? {
+                ids.push(child?);
+            }
+            drop(q);
+            tx.execute("DELETE FROM events WHERE card_id IN (SELECT id FROM cards WHERE id = ?1 OR parent_id = ?1)", [id])?;
+            tx.execute(
+                "DELETE FROM card_sessions WHERE card_id IN (SELECT id FROM cards WHERE id = ?1 OR parent_id = ?1)",
+                [id],
+            )?;
+            tx.execute("DELETE FROM cards WHERE parent_id = ?1", [id])?;
+            tx.execute("DELETE FROM cards WHERE id = ?1", [id])?;
+            Ok(Applied { ids, project: c.project, label: None })
+        }
+        Op::DeleteProject { project } => {
+            let exists: Option<i64> = tx.query_row("SELECT id FROM projects WHERE id = ?1", [project], |r| r.get(0)).optional()?;
+            if exists.is_none() {
+                return Err(BoardError::Invalid(format!("项目 {project} 不存在")));
+            }
+            let name: String = tx.query_row("SELECT name FROM projects WHERE id = ?1", [project], |r| r.get(0))?;
+            tx.execute("DELETE FROM card_sessions WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?1)", [project])?;
+            tx.execute("DELETE FROM events WHERE card_id IN (SELECT id FROM cards WHERE project_id = ?1)", [project])?;
+            tx.execute("DELETE FROM cards WHERE project_id = ?1", [project])?;
+            tx.execute("DELETE FROM projects WHERE id = ?1", [project])?;
+            Ok(Applied { ids: vec![], project: *project, label: Some(name) })
         }
         Op::Link { id } => {
             let c = card_row(tx, *id)?;
             let by = by.ok_or_else(|| BoardError::Invalid("没有可关联的会话".into()))?;
             add_link(tx, *id, Some(by), "manual", now)?;
-            Ok(Applied { ids: vec![*id], project: c.project })
+            Ok(Applied { ids: vec![*id], project: c.project, label: None })
         }
         Op::RenameProject { project, name } => {
             let name = name.trim();
@@ -193,7 +232,7 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             if n == 0 {
                 return Err(BoardError::Invalid(format!("项目 {project} 不存在")));
             }
-            Ok(Applied { ids: vec![], project: *project })
+            Ok(Applied { ids: vec![], project: *project, label: None })
         }
     }
 }

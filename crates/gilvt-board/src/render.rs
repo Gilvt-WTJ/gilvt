@@ -309,6 +309,11 @@ pub fn applied_text(board: &Board, op: &Op, applied: &Applied) -> String {
             None => format!("已移动 #{first} {}", title(first)),
         },
         Op::Delete { .. } => format!("已删除 #{first}"),
+        Op::DeleteTree { .. } => match applied.ids.len() {
+            0 | 1 => format!("已删除 #{first}"),
+            n => format!("已删除 #{first} 及其 {} 个站", n - 1),
+        },
+        Op::DeleteProject { .. } => format!("已从看板移除项目「{}」", applied.label.as_deref().unwrap_or_default()),
         Op::Link { .. } => format!("已关联 #{first} {}", title(first)),
         Op::RenameProject { name, .. } => format!("项目已改名为 {}", name.trim()),
     }

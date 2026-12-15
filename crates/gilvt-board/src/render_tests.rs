@@ -161,4 +161,8 @@ fn applied_text_messages() {
     assert_eq!(text_of(&mut b, Op::Rename { id: 3, title: "bb".into() }), "#3 已改名为 bb");
     assert_eq!(text_of(&mut b, Op::Note { id: 3, text: "n".into() }), "已备注 #3 bb");
     assert_eq!(text_of(&mut b, Op::Delete { id: 5 }), "已删除 #5");
+    assert_eq!(text_of(&mut b, Op::DeleteTree { id: 1 }), "已删除 #1 及其 3 个站");
+    let project = b.snapshot().unwrap().projects[0].id;
+    let name = b.snapshot().unwrap().projects[0].name.clone();
+    assert_eq!(text_of(&mut b, Op::DeleteProject { project }), format!("已从看板移除项目「{name}」"));
 }

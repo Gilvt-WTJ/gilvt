@@ -18,6 +18,8 @@ pub enum Cmd {
     Next { json: bool },
     Export { project: Option<String> },
     Write(Op),
+    /// `rm-project <dir>`: the directory is resolved to a project id when run, so parsing stays free of the database.
+    RemoveProject { dir: PathBuf },
     Help,
 }
 
@@ -35,7 +37,8 @@ pub const HELP: &str = "\
   note <id> <文字>                         追加备注
   rename <id> <标题>                       改标题
   move <id> [--under <任务id>] [--before <id>]   移动（不带 --under 为未分组 / 任务层）
-  rm <id>                                  删除（任务下的 change 变为未分组）
+  rm <id> [--all]                          删除（任务下的 change 变为未分组；--all 连同任务下的 change 一起删）
+  rm-project <目录>                        把项目及其全部卡片从看板移除
   link <id>                                把当前会话关联到这张卡片
 把下面这段加到 CLAUDE.md / AGENTS.md，Agent 就会用看板记录进展：
 拆分多步任务时，用 `gilvt board add --task \"<任务>\"` 建任务，再用 `gilvt board add --under <任务id> -`（标准输入一行一个）记下每个 change。
@@ -201,12 +204,20 @@ pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Resul
             Ok(Cmd::Write(Op::Move { id, parent: f.id_arg("--under")?, before: f.id_arg("--before")? }))
         }
         "rm" | "delete" => {
-            let f = Flags::new(rest, &[], &[])?;
+            let f = Flags::new(rest, &[], &["--all"])?;
             let (id, extra) = f.id_and_rest("rm")?;
             if !extra.is_empty() {
                 return Err(format!("多余的参数：{}", extra.join(" ")));
             }
-            Ok(Cmd::Write(Op::Delete { id }))
+            Ok(Cmd::Write(if f.has("--all") { Op::DeleteTree { id } } else { Op::Delete { id } }))
+        }
+        "rm-project" => {
+            let f = Flags::new(rest, &[], &[])?;
+            match f.positional.as_slice() {
+                [dir] => Ok(Cmd::RemoveProject { dir: PathBuf::from(dir) }),
+                [] => Err("rm-project 需要项目目录".into()),
+                [_, extra @ ..] => Err(format!("多余的参数：{}", extra.join(" "))),
+            }
         }
         "link" => {
             let f = Flags::new(rest, &[], &[])?;
@@ -291,6 +302,7 @@ pub fn execute(args: &[String], stdin: impl Read, env: &Env) -> Outcome {
     match cmd {
         Cmd::Help => Outcome::ok(HELP.to_string()),
         Cmd::Write(op) => write(&op, env),
+        Cmd::RemoveProject { dir } => remove_project(&dir, env),
         read => match Board::open_existing_read_only(&env.db) {
             Ok(board) => read_cmd(read, board, &project_dir),
             Err(e) => board_error(e),
@@ -341,10 +353,25 @@ fn read_cmd(cmd: Cmd, board: Option<Board>, project_dir: &Path) -> Outcome {
             let dir = project.map(|p| gilvt_board::resolve_project_dir(Path::new(&p)));
             export_markdown(&board, dir.as_deref())
         }
-        Cmd::Write(_) | Cmd::Help => unreachable!("handled by execute"),
+        Cmd::Write(_) | Cmd::RemoveProject { .. } | Cmd::Help => unreachable!("handled by execute"),
     };
     match result {
         Ok(text) => Outcome::ok(text),
+        Err(e) => board_error(e),
+    }
+}
+
+/// Finds the board project for `dir` (as `gilvt board` would resolve it) and deletes it.
+fn remove_project(dir: &Path, env: &Env) -> Outcome {
+    let dir = gilvt_board::resolve_project_dir(&env.cwd.join(dir));
+    let found = match Board::open_existing_read_only(&env.db) {
+        Ok(Some(board)) => board.snapshot().map(|snap| snap.projects.iter().find(|p| p.path == dir).map(|p| p.id)),
+        Ok(None) => Ok(None),
+        Err(e) => Err(e),
+    };
+    match found {
+        Ok(Some(project)) => write(&Op::DeleteProject { project }, env),
+        Ok(None) => Outcome::fail(format!("看板上没有项目 {}；gilvt board list --all-projects 查看全部", dir.display())),
         Err(e) => board_error(e),
     }
 }

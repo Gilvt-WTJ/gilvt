@@ -49,6 +49,9 @@ fn parses_every_subcommand() {
     assert_eq!(p("rename 6 新名").unwrap(), Cmd::Write(Op::Rename { id: 6, title: "新名".into() }));
     assert_eq!(p("move 6 --under 3 --before 5").unwrap(), Cmd::Write(Op::Move { id: 6, parent: Some(3), before: Some(5) }));
     assert_eq!(p("rm 6").unwrap(), Cmd::Write(Op::Delete { id: 6 }));
+    assert_eq!(p("rm 6 --all").unwrap(), Cmd::Write(Op::DeleteTree { id: 6 }));
+    assert_eq!(p("rm-project /x").unwrap(), Cmd::RemoveProject { dir: "/x".into() });
+    assert!(p("rm-project").is_err());
     assert_eq!(p("link 6").unwrap(), Cmd::Write(Op::Link { id: 6 }));
     assert!(p("bogus").is_err());
     assert!(p("start").is_err());
@@ -150,4 +153,22 @@ fn app_reply_is_printed_and_errors_exit_1() {
 fn help_ends_with_the_convention_snippet() {
     assert!(HELP.ends_with("不确定接下来做什么时运行 `gilvt board next`。\n"));
     assert!(HELP.contains("把下面这段加到 CLAUDE.md / AGENTS.md，Agent 就会用看板记录进展：\n"));
+}
+
+#[test]
+fn rm_all_and_rm_project_delete_from_the_board() {
+    let tmp = tempfile::tempdir().unwrap();
+    let e = env(tmp.path());
+    assert_eq!(exec("add --task t", &e).code, 0);
+    assert_eq!(exec("add --under 1 a", &e).code, 0);
+    let out = exec("rm 1 --all", &e);
+    assert_eq!((out.code, out.out.as_str()), (0, "已删除 #1 及其 1 个站\n"));
+    assert_eq!(exec("show 2", &e).code, 1);
+    assert_eq!(exec("add x", &e).code, 0);
+    let out = exec(&format!("rm-project {}", tmp.path().display()), &e);
+    assert_eq!(out.code, 0, "{out:?}");
+    assert!(out.out.starts_with("已从看板移除项目"));
+    assert_eq!(exec("show 3", &e).code, 1);
+    let missing = exec("rm-project /no/such/project", &e);
+    assert_eq!(missing.code, 1);
 }

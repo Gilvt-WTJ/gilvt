@@ -9,6 +9,7 @@ breaking changes; they are called out under **Changed**.
 
 ### Added
 
+- 项目看板：`gilvt board rm <id> --all` 连同任务下的所有 change 一起删除；`gilvt board rm-project <目录>` 把整个项目从看板移除。
 - 项目看板：Agent 在 git 仓库里启动、而该项目看板上还没有未完成事项时，会收到一段用法提示，知道怎么用 `gilvt board` 记事项；看板筛选项末尾新增「＋ 添加项目」，直接在看板上选目录、写第一个任务，不用先进终端敲命令。
 - 时间线里的 subagent 按状态显示图标（运行中 / 已完成 / 失败 / 中断），标题行带用时、步数和 token 数；展开后可看完整结果（Markdown，过长时先折叠，可「展开全部」）和它改过的文件，点文件用 Quick Look 在 gilvt 里预览。
 - 右栏「过程」顶部新增 subagent 汇总：按状态计数（运行中 / 已完成 / 失败 / 中断 / 已停止），列出每个 subagent 的名字、当前步骤、用时和步数；已完成的折叠在「已完成 N 个」下。点一行，时间线滚到该 subagent 并展开。会话结束后仍未完成的 subagent 在汇总和时间线里都显示为「已停止（无结果）」。

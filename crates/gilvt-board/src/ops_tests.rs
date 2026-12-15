@@ -146,6 +146,72 @@ fn delete_task_keeps_its_changes_as_loose() {
     assert_eq!(snap.projects[0].loose[0].id, c);
 }
 
+fn count(b: &Board, t: &str) -> i64 {
+    b.conn.query_row(&format!("SELECT count(*) FROM {t}"), [], |r| r.get(0)).unwrap()
+}
+
+#[test]
+fn delete_tree_removes_task_and_its_changes() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "t");
+    let a = add_change(&mut b, Some(t), "a");
+    let c = add_change(&mut b, Some(t), "c");
+    let other = add_task(&mut b, "other");
+    let keep = add_change(&mut b, Some(other), "keep");
+    for id in [t, a, c, keep] {
+        b.apply(&Op::SetStatus { id, status: Status::Doing, note: None }, Some(&claude()), 2).unwrap();
+    }
+    let applied = b.apply(&Op::DeleteTree { id: t }, None, 3).unwrap();
+    assert_eq!(applied.ids, vec![t, a, c]);
+    for id in [t, a, c] {
+        assert_eq!(b.card_detail(id), Err(BoardError::NotFound(id)));
+    }
+    assert!(b.card_detail(other).is_ok() && b.card_detail(keep).is_ok());
+    assert_eq!(count(&b, "cards"), 2);
+    let ev: i64 = b.conn.query_row("SELECT count(*) FROM events WHERE card_id IN (?1, ?2, ?3)", [t, a, c], |r| r.get(0)).unwrap();
+    assert_eq!(ev, 0);
+    let cs: i64 = b.conn.query_row("SELECT count(*) FROM card_sessions WHERE card_id IN (?1, ?2, ?3)", [t, a, c], |r| r.get(0)).unwrap();
+    assert_eq!(cs, 0);
+    assert_eq!(count(&b, "card_sessions"), 1);
+}
+
+#[test]
+fn delete_tree_on_a_change_deletes_just_it() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "t");
+    let a = add_change(&mut b, Some(t), "a");
+    let c = add_change(&mut b, Some(t), "c");
+    let applied = b.apply(&Op::DeleteTree { id: a }, None, 3).unwrap();
+    assert_eq!(applied.ids, vec![a]);
+    assert_eq!(b.card_detail(a), Err(BoardError::NotFound(a)));
+    assert!(b.card_detail(t).is_ok() && b.card_detail(c).is_ok());
+}
+
+#[test]
+fn delete_project_removes_everything() {
+    let (_d, mut b) = new_board();
+    let t = add_task(&mut b, "t");
+    let a = add_change(&mut b, Some(t), "a");
+    let loose = add_change(&mut b, None, "loose");
+    b.apply(&Op::SetStatus { id: a, status: Status::Doing, note: None }, Some(&claude()), 2).unwrap();
+    let other = Op::Add { project_dir: "/tmp/gilvt-board-test/proj-b".into(), title: "o".into(), parent: None, task: false, note: None };
+    let o = b.apply(&other, None, 5).unwrap().ids[0];
+    let project = b.card_detail(t).unwrap().project.id;
+    b.apply(&Op::DeleteProject { project }, None, 6).unwrap();
+    for id in [t, a, loose] {
+        assert_eq!(b.card_detail(id), Err(BoardError::NotFound(id)));
+    }
+    assert!(b.card_detail(o).is_ok());
+    let snap = b.snapshot().unwrap();
+    assert_eq!(snap.projects.len(), 1);
+    assert_ne!(snap.projects[0].id, project);
+    assert_eq!(count(&b, "cards"), 1);
+    let ev: i64 = b.conn.query_row("SELECT count(*) FROM events WHERE card_id != ?1", [o], |r| r.get(0)).unwrap();
+    assert_eq!(ev, 0);
+    assert_eq!(count(&b, "card_sessions"), 0);
+    assert!(matches!(b.apply(&Op::DeleteProject { project }, None, 7), Err(BoardError::Invalid(_))));
+}
+
 #[test]
 fn next_skips_done_tasks_and_non_todo() {
     let (_d, mut b) = new_board();
