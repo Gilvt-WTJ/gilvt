@@ -84,8 +84,17 @@ fn button(id: impl Into<gpui::ElementId>, label: &str, primary: bool, enabled: b
         .when(!enabled, |d| d.opacity(0.45))
 }
 
+/// A bordered rounded card with a small grey title.
 fn section(title: &str, k: &K) -> gpui::Div {
-    div().flex().flex_col().gap(px(6.)).child(div().text_size(px(11.)).text_color(k.faint).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(6.))
+        .p(px(10.))
+        .rounded(px(8.))
+        .border_1()
+        .border_color(k.rule)
+        .child(div().text_size(px(11.)).text_color(k.faint).font_weight(FontWeight::SEMIBOLD).child(title.to_string()))
 }
 
 fn short(r: &SessionRef) -> String {
@@ -108,13 +117,14 @@ fn review_session(d: &Detail) -> Option<SessionRef> {
     by_kind("done").or_else(|| d.history.iter().rev().find_map(|h| h.session.clone()))
 }
 
-pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut Context<Workspace>) -> AnyElement {
+pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_dot: Option<Hsla>, cx: &mut Context<Workspace>) -> AnyElement {
     let theme = crate::theme::current(cx);
     let k = K::new(&theme.ui);
     let mono = crate::inspector::timeline_view::mono_font(&cx.global::<AppSettings>().0.fallback_fonts);
     let id = d.id;
 
-    // Head: crumb, title + status, the mini line.
+    // Head: project dot + crumb, title + status badge, the mini line.
+    let badge = super::view::status_color(d.status, &theme.ui);
     let mut mini = div().id("board-detail-mini").flex().items_center().gap(px(3.)).pt_1();
     for (i, s) in d.mini_line.iter().enumerate() {
         let here = i + 1 == d.position.0;
@@ -136,14 +146,35 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
         .flex()
         .flex_col()
         .gap(px(4.))
-        .child(div().text_size(px(11.)).text_color(k.faint).child(d.crumb.clone()))
+        .child(
+            div()
+                .flex()
+                .items_center()
+                .gap(px(6.))
+                .text_size(px(11.))
+                .text_color(k.faint)
+                .child(div().flex_none().size(px(8.)).rounded_full().bg(project_dot.unwrap_or(k.idle)))
+                .child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().child(format!("{} ›", d.crumb))),
+        )
         .child(
             div()
                 .flex()
                 .items_center()
                 .gap_2()
                 .child(div().flex_1().min_w_0().text_size(px(15.)).font_weight(FontWeight::BOLD).child(format!("#{id} {}", d.title)))
-                .child(div().flex_none().text_size(px(11.)).text_color(k.dim).child(status_word(d.status))),
+                .child(
+                    div()
+                        .flex_none()
+                        .px(px(7.))
+                        .py(px(1.))
+                        .rounded(px(9.))
+                        .border_1()
+                        .border_color(badge)
+                        .bg(Hsla { a: 0.12, ..badge })
+                        .text_size(px(11.))
+                        .text_color(badge)
+                        .child(status_word(d.status)),
+                ),
         )
         .child(mini);
 
@@ -190,7 +221,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
             };
             let start = button("board-detail-start", t("新建 Agent 开始做", "Start in New Agent"), true, !missing, &k).relative().children(rects::recorder(RectId::BoardDetailStart));
             let start = if missing { start } else { start.on_click(cx.listener(move |ws, _, window, cx| ws.board_start_agent(pane, id, window, cx))) };
-            let mut s = div().id("board-detail-todo").flex().flex_col().gap_2().child(div().text_color(k.dim).child(hint));
+            let mut s = div().id("board-detail-todo").flex().flex_col().gap_2().p(px(10.)).rounded(px(8.)).border_1().border_color(k.rule).child(div().text_color(k.dim).child(hint));
             if missing {
                 s = s.child(div().text_size(px(11.)).text_color(k.faint).child(t("项目目录不存在，无法新建 Agent。", "The project directory does not exist; cannot start an agent.")));
             }
@@ -205,7 +236,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
             .into_any_element()
         }
         DetailBody::Done { conclusion, took, files } => {
-            let mut s = div().id("board-detail-done").flex().flex_col().gap_3();
+            let mut s = div().id("board-detail-done").flex().flex_col().gap_2();
             if let Some(c) = conclusion {
                 s = s.child(section(t("结论", "Conclusion"), &k).child(div().text_color(k.text).child(c.clone())));
             }
@@ -317,7 +348,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, cx: &mut C
         .p_3()
         .flex()
         .flex_col()
-        .gap_4()
+        .gap_3()
         .child(head)
         .child(body)
         .child(notes)

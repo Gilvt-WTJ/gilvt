@@ -39,7 +39,6 @@ struct Colors {
     accent: Hsla,
     raised: Hsla,
     border: Hsla,
-    hover: Hsla,
     on_accent: Hsla,
     danger: Hsla,
     danger_bg: Hsla,
@@ -59,7 +58,6 @@ impl Colors {
             accent: hsla(ui.accent),
             raised: hsla(ui.raised),
             border: hsla(ui.border_strong),
-            hover: hsla(ui.accent),
             on_accent: hsla(ui.on_accent),
             danger: hsla(ui.error.fg),
             danger_bg: hsla(ui.error.bg),
@@ -183,10 +181,15 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
         }))
         .child(main);
     if let Some((detail, missing)) = ws.board_detail(b, window.window_handle().window_id(), cx) {
-        root = root.child(super::detail_view::render(pane, b, &detail, missing, cx));
+        let dot = snapshot
+            .projects
+            .iter()
+            .find(|p| p.loose.iter().any(|c| c.id == detail.id) || p.tasks.iter().any(|t| t.card.id == detail.id || t.changes.iter().any(|c| c.id == detail.id)))
+            .map(|p| model.projects.iter().find(|s| s.id == p.id).map(|s| s.color).unwrap_or_else(|| project_color(p, &theme.ui)));
+        root = root.child(super::detail_view::render(pane, b, &detail, missing, dot, cx));
     }
     if let Some(menu) = &b.ui.menu {
-        root = root.child(menu_overlay(pane, menu, &snapshot, &k, cx));
+        root = root.child(menu_overlay(pane, menu, &snapshot, &k, &theme.ui, cx));
     }
     root.into_any_element()
 }
@@ -564,17 +567,18 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
 }
 
 /// The right-click menu at the click.
-fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k: &Colors, ui: &gilvt_theme::UiColors, cx: &mut Context<Workspace>) -> AnyElement {
     let mut list = div()
         .id("board-menu")
         .occlude()
-        .min_w(px(170.))
-        .py(px(4.))
-        .rounded(px(8.))
+        .min_w(px(200.))
+        .max_w(px(280.))
+        .py(px(5.))
+        .rounded(px(10.))
         .border_1()
         .border_color(k.border)
         .bg(k.raised)
-        .shadow_lg()
+        .shadow_xl()
         .text_size(px(12.5))
         .text_color(k.text)
         .on_mouse_down_out(cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
@@ -583,25 +587,33 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
                 ws.board_close_menu(pane, cx);
             }
         }));
-    let (hover, on_hover) = (k.hover, k.on_accent);
-    let item = |i: usize, label: String, checked: bool, danger: bool| {
+    let (hover, on_bg) = (k.chip, k.chip_on);
+    // Ids stay fixed per action (status 0–3, rename 4, delete 5, start 6) so GUI cases can rely on them.
+    let item = |i: usize, label: String, dot: Option<Hsla>, checked: bool, danger: bool| {
         div()
             .id(("board-menu-item", i))
             .flex()
-            .gap(px(6.))
-            .mx(px(4.))
+            .items_center()
+            .gap(px(8.))
+            .mx(px(5.))
             .px(px(8.))
-            .py(px(3.))
-            .rounded(px(4.))
+            .h(px(30.))
+            .rounded(px(6.))
+            .cursor_pointer()
+            .when(checked, |d| d.bg(on_bg))
             .when(danger, |d| d.text_color(k.danger))
-            .hover(move |s| s.bg(hover).text_color(on_hover))
-            .child(div().w(px(10.)).child(if checked { "✓" } else { "" }))
-            .child(label)
+            .hover(move |s| s.bg(hover))
+            .when_some(dot, |d, c| d.child(div().flex_none().size(px(8.)).rounded_full().bg(c)))
+            .child(div().flex_1().whitespace_nowrap().child(label))
+            .child(div().flex_none().w(px(12.)).text_color(k.accent).child(if checked { "✓" } else { "" }))
     };
+    let sep = || div().mx(px(5.)).my(px(4.)).h(px(1.)).bg(k.rule);
+    let header = |text: String| div().px(px(13.)).pt(px(3.)).pb(px(5.)).text_size(px(11.)).text_color(k.faint).overflow_hidden().text_ellipsis().whitespace_nowrap().child(text);
     let at = match *menu {
         BoardMenu::Station { id, at } => {
             let card = find_card(snap, id);
             let (title, status) = card.unwrap_or_default();
+            list = list.child(header(format!("#{id} {title}")));
             let statuses = [
                 (Status::Todo, crate::i18n::text("标为待做", "Mark To Do")),
                 (Status::Doing, crate::i18n::text("标为进行中", "Mark Doing")),
@@ -609,19 +621,27 @@ fn menu_overlay(pane: PaneId, menu: &BoardMenu, snap: &gilvt_board::Snapshot, k:
                 (Status::Dropped, crate::i18n::text("放弃", "Drop")),
             ];
             for (i, (s, label)) in statuses.into_iter().enumerate() {
-                list = list.child(item(i, label.into(), status == Some(s), false).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, s, cx))));
+                list = list.child(item(i, label.into(), Some(status_color(s, ui)), status == Some(s), false).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, s, cx))));
             }
-            list = list.child(div().my(px(3.)).h(px(1.)).bg(k.rule));
+            list = list.child(sep());
             let current = title.clone();
-            list = list.child(item(4, crate::i18n::text("改名…", "Rename…").into(), false, false).on_click(cx.listener(move |ws, _, window, cx| {
+            list = list.child(item(4, crate::i18n::text("改名…", "Rename…").into(), None, false, false).on_click(cx.listener(move |ws, _, window, cx| {
                 ws.board_begin_edit(pane, Editing::RenameCard(id), current.clone(), window, cx)
             })));
-            list = list.child(item(5, crate::i18n::text("删除…", "Delete…").into(), false, true).on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete(pane, id, title.clone(), cx))));
+            if status == Some(Status::Todo) {
+                list = list.child(item(6, crate::i18n::text("新建 Agent 开始做", "Start in New Agent").into(), None, false, false).on_click(cx.listener(move |ws, _, window, cx| {
+                    ws.board_close_menu(pane, cx);
+                    ws.board_start_agent(pane, id, window, cx)
+                })));
+            }
+            list = list.child(sep());
+            list = list.child(item(5, crate::i18n::text("删除…", "Delete…").into(), None, false, true).on_click(cx.listener(move |ws, _, _, cx| ws.board_ask_delete(pane, id, title.clone(), cx))));
             at
         }
         BoardMenu::Project { id, at } => {
             let current = snap.projects.iter().find(|p| p.id == id).map(|p| p.name.clone()).unwrap_or_default();
-            list = list.child(item(0, crate::i18n::text("改名…", "Rename…").into(), false, false).on_click(cx.listener(move |ws, _, window, cx| {
+            list = list.child(header(current.clone()));
+            list = list.child(item(0, crate::i18n::text("改名…", "Rename…").into(), None, false, false).on_click(cx.listener(move |ws, _, window, cx| {
                 ws.board_begin_edit(pane, Editing::RenameProject(id), current.clone(), window, cx)
             })));
             at
