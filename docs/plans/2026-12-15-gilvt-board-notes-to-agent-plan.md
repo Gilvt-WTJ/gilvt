@@ -10,7 +10,7 @@
 
 ## Global Constraints
 
-- 注入文本格式与 2000 字符上限照 spec；摘要里每站备注最多 5 行、每行 120 字（按字符截，CJK 安全）。
+- 注入文本格式与 600 字符上限照 spec；摘要里每站备注最多 5 行、每行 120 字（按字符截，CJK 安全）。
 - hook 永不创建 board.db；任何错误静默，不影响 Agent。
 - schema 2 → 3 只建表；v2 库自动迁移；更新版本的库只读。
 - DebugState 只增；CHANGELOG `[Unreleased]` 同提交；文字走 i18n；不 `cargo fmt --all`。
@@ -32,7 +32,7 @@
 
 **Produces:** `Board::mark_notes_seen(agent, session, card_ids)`、`Board::notes_changed_for(agent, session) -> Vec<NoteUpdate{id,title,notes}>`、`render::notes_update_text(&[NoteUpdate]) -> String`、`render::summary` 带 doing 站备注。
 
-- [ ] 失败测试：`migrates_v2_to_v3`、`changed_notes_reported_once`、`empty_notes_not_reported`、`done_station_not_reported`、`per_session_independent`、`update_text_truncates_at_2000_chars_cjk_safe`、hook：UserPromptSubmit 有变化时输出 additionalContext（Claude 与 Codex 格式）、无变化时无输出、库不存在时无输出且不建库；summary 含 doing 站备注（≤5 行）。
+- [ ] 失败测试：`migrates_v2_to_v3`、`changed_notes_reported_once`、`empty_notes_not_reported`、`done_station_not_reported`、`per_session_independent`、`update_text_truncates_at_600_chars_cjk_safe`、hook：UserPromptSubmit 有变化时输出 additionalContext（Claude 与 Codex 格式）、无变化时无输出、库不存在时无输出且不建库；summary 含 doing 站备注（≤5 行）。
 - [ ] 实现 → `cargo test -p gilvt-board -p gilvt-client -p gilvt-cli -p gilvt-fake-agent --features gilvt-client/board` 通过 → 提交（CHANGELOG Added：中途更新的备注在下一条消息时自动告诉 Agent）。
 
 ### Task 2: 「告诉正在做的 Agent」按钮
