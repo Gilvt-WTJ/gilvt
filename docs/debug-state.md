@@ -250,7 +250,7 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `show_dropped` | 布尔 | 「显示已放弃」开着 |
 | `projects` | 数组 | 线路图里的项目（经筛选后），`{ path, name, missing, progress, lines }`：`progress` 是 `[done, total]`（不含已放弃，没有站时 `[0, 0]`），`missing` = 目录不存在 |
 | `projects[].lines` | 数组 | 项目下的线路：`{ task, title, rect, stations }`。`task` 是任务卡片 id，未分组线为 `null`；`rect` 是整行 |
-| `…stations` | 数组 | 一条线上的站：`{ id, title, status, agents, rect }`。`status`：`todo` / `doing` / `done` / `dropped`；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 点击 = 选中 |
+| `…stations` | 数组 | 一条线上的站：`{ id, title, status, color_role, agents, rect }`。`status`：`todo` / `doing` / `done` / `dropped`；`color_role`：圆点的颜色角色，等于状态名（`done` 绿、`doing` 强调色、`todo` / `dropped` 灰）；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 点击 = 选中 |
 | `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect }` |
 | `detail.kind` | 字符串 | `doing` / `todo` / `done` / `dropped`（决定下面哪些按钮存在） |
 | `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」 |
@@ -267,8 +267,8 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
   "pane": 7, "filter": null, "selected": 12, "show_dropped": false,
   "projects": [{ "path": "/Users/me/gilvt", "name": "gilvt", "missing": false, "progress": [4, 9],
     "lines": [{ "task": 3, "title": "board", "rect": [250.0, 180.0, 700.0, 62.0],
-      "stations": [{ "id": 12, "title": "写测试", "status": "doing",
-        "agents": [{ "agent": "claude", "state": "running_tool" }], "rect": [420.0, 184.0, 108.0, 54.0] }] }] }],
+      "stations": [{ "id": 12, "title": "写测试", "status": "doing", "color_role": "doing",
+        "agents": [{ "agent": "claude", "state": "running_tool" }], "rect": [420.0, 184.0, 164.0, 78.0] }] }] }],
   "detail": { "id": 12, "kind": "doing", "rect": [1000.0, 60.0, 340.0, 700.0],
     "live": [{ "agent": "claude", "session_id": "abc", "pane": 4, "waiting": false,
       "rect_jump": [1012.0, 210.0, 72.0, 22.0], "rect_inspector": [1090.0, 210.0, 90.0, 22.0] }],

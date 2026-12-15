@@ -226,7 +226,7 @@ impl Workspace {
                             stations: l
                                 .stations
                                 .iter()
-                                .map(|s| ds::BoardStationDebug { id: s.id, title: s.title.clone(), status: s.status.as_str(), agents: station_agents(s.id), rect: rect(RectId::BoardStation(s.id)) })
+                                .map(|s| ds::BoardStationDebug { id: s.id, title: s.title.clone(), status: s.status.as_str(), color_role: s.status.as_str(), agents: station_agents(s.id), rect: rect(RectId::BoardStation(s.id)) })
                                 .collect(),
                         }
                     })

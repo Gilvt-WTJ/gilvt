@@ -345,6 +345,8 @@ pub struct BoardStationDebug {
     pub title: String,
     /// todo | doing | done | dropped
     pub status: &'static str,
+    /// The dot's colour role, the status name (done green, doing accent, todo / dropped grey).
+    pub color_role: &'static str,
     /// Sessions of it still in a pane.
     pub agents: Vec<BoardStationAgent>,
     pub rect: Option<Rect4>,

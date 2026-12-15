@@ -1025,6 +1025,7 @@ fn board_debug() -> BoardDebug {
                     id: 5,
                     title: "写测试".into(),
                     status: "doing",
+                    color_role: "doing",
                     agents: vec![BoardStationAgent { agent: "claude".into(), state: "running_tool" }],
                     rect: r(2.0),
                 }],
@@ -1056,7 +1057,7 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["lines"][0]["task"], 3);
     assert_eq!(b["projects"][0]["lines"][0]["rect"], json!([1.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["projects"][0]["lines"][0]["stations"][0], json!({
-        "id": 5, "title": "写测试", "status": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0]
+        "id": 5, "title": "写测试", "status": "doing", "color_role": "doing", "agents": [{"agent": "claude", "state": "running_tool"}], "rect": [2.0, 10.0, 20.0, 10.0]
     }));
     assert_eq!(b["detail"]["kind"], "doing");
     assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null}));

@@ -53,6 +53,8 @@ pub struct Line {
     pub task: Option<CardId>,
     pub title: String,
     pub done: usize,
+    /// Stations in progress.
+    pub doing: usize,
     /// Stations that are not dropped.
     pub total: usize,
     pub color: Hsla,
@@ -125,9 +127,10 @@ fn line(task: Option<CardId>, title: String, changes: &[CardView], color: Hsla, 
         .collect();
     let counted = changes.iter().filter(|c| c.status != Some(Status::Dropped));
     let total = counted.clone().count();
-    let done = counted.filter(|c| c.status == Some(Status::Done)).count();
+    let done = counted.clone().filter(|c| c.status == Some(Status::Done)).count();
+    let doing = counted.filter(|c| c.status == Some(Status::Doing)).count();
     let scroll_to = stations.iter().position(|s| s.status == Status::Doing);
-    Line { task, title, done, total, color, stations, scroll_to }
+    Line { task, title, done, doing, total, color, stations, scroll_to }
 }
 
 fn accent_for(id: ProjectId, accents: &[Hsla]) -> Hsla {

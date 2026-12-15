@@ -121,3 +121,12 @@ fn a_project_color_of_its_own_wins() {
     let want: Hsla = gpui::rgb(0xff0000).into();
     assert_eq!(m.projects[0].color, want);
 }
+
+#[test]
+fn line_counts_doing() {
+    let snap = Snapshot {
+        projects: vec![project(1, vec![task(1, vec![change(2, Status::Done), change(3, Status::Doing), change(4, Status::Todo), change(5, Status::Dropped)])], vec![])],
+    };
+    let l = &build(&snap, None, true, &none, &ACCENTS).projects[0].lines[0];
+    assert_eq!((l.done, l.doing, l.total), (1, 1, 3));
+}

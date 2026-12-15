@@ -19,7 +19,12 @@ use crate::pane_tree::PaneId;
 use crate::theme::hsla;
 use crate::workspace::Workspace;
 
-const STATION_W: f32 = 108.;
+/// A station's own width; `STATION_GAP` is split as padding on both sides so the rail runs unbroken across it.
+const STATION_W: f32 = 140.;
+const STATION_GAP: f32 = 24.;
+/// The dot row's height (the doing ring's size); the rail is centred in it.
+const DOT_ROW: f32 = 30.;
+const STATION_PAD_TOP: f32 = 4.;
 const NAME_W: f32 = 170.;
 const PULSE: Duration = Duration::from_millis(1800);
 
@@ -362,6 +367,10 @@ fn line_row(pane: PaneId, b: &BoardPane, s: &ProjectSection, line: &Line, motion
         None => name.child(div().font_weight(FontWeight::BOLD).whitespace_nowrap().overflow_hidden().text_ellipsis().child(title)),
     };
     name = name.child(div().text_size(px(11.)).text_color(k.faint).child(format!("{} · {}/{}", s.name, line.done, line.total)));
+    // Progress under the name: green share of done stations.
+    let share = if line.total == 0 { 0. } else { line.done as f32 / line.total as f32 };
+    let green = hsla(crate::theme::current(cx).ui.done.ring);
+    name = name.child(div().mt(px(4.)).w_full().h(px(4.)).rounded_full().bg(with_alpha_h(k.rule, 0.8)).child(div().h_full().w(relative(share)).rounded_full().bg(green)));
     if let Some(t) = task {
         // The task's own menu (status, rename, delete), as on a station.
         name = name.on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| {
@@ -441,35 +450,62 @@ fn with_alpha_h(c: Hsla, a: f32) -> Hsla {
     Hsla { a, ..c }
 }
 
+/// A station status's fixed colour (spec 线路图): done green, doing accent, todo and dropped greys.
+pub(crate) fn status_color(s: Status, ui: &gilvt_theme::UiColors) -> Hsla {
+    match s {
+        Status::Done => hsla(ui.done.ring),
+        Status::Doing => hsla(ui.accent),
+        Status::Todo => hsla(ui.text_3),
+        Status::Dropped => hsla(ui.text_4),
+    }
+}
+
+fn status_label(s: Status) -> SharedString {
+    match s {
+        Status::Done => crate::i18n::text("已完成", "Done"),
+        Status::Doing => crate::i18n::text("进行中", "Doing"),
+        Status::Todo => crate::i18n::text("待做", "To do"),
+        Status::Dropped => crate::i18n::text("已放弃", "Dropped"),
+    }
+    .into()
+}
+
 #[allow(clippy::too_many_arguments)]
 fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: usize, task: Option<CardId>, motion: bool, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
     let id = st.id;
-    let c = line.color;
+    let ui = crate::theme::current(cx).ui.clone();
+    let sc = status_color(st.status, &ui);
     let selected = b.ui.selected == Some(id);
-    let faded = matches!(st.status, Status::Todo | Status::Dropped);
-    // The track behind the circle: from the middle on the first station, to the middle on the last.
-    let mut rail = div().absolute().top(px(10.)).h(px(4.)).bg(with_alpha_h(c, if faded { 0.25 } else { 0.9 }));
+    // The track behind the dots, in the project colour: it spans the whole padded width (gap included) so
+    // neighbours join up, starting at the middle of the first station and ending at the middle of the last.
+    let mut rail = div().absolute().top(px(STATION_PAD_TOP + DOT_ROW / 2. - 2.)).h(px(4.)).bg(with_alpha_h(line.color, 0.55));
     rail = if i == 0 { rail.left(relative(0.5)) } else { rail.left_0() };
     rail = if i + 1 == n { rail.right(relative(0.5)) } else { rail.right_0() };
-    let ring = div().rounded_full().border(px(4.));
+    let ring = div().rounded_full().border(px(3.)).flex().items_center().justify_center().text_size(px(12.)).font_weight(FontWeight::BOLD);
     let dot: AnyElement = match st.status {
-        Status::Done => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(c).bg(c).into_any_element(),
+        Status::Done => ring.size(px(26.)).border_color(sc).bg(sc).text_color(k.on_accent).child("✓").into_any_element(),
         Status::Doing => {
-            let ring = ring.size(px(24.)).mb(px(4.)).border_color(c).bg(k.bg);
+            let ring = ring.size(px(30.)).border(px(4.)).border_color(sc).bg(k.bg);
             if motion {
                 ring.with_animation(("board-pulse", id as usize), Animation::new(PULSE).repeat(), move |el, t| {
-                    el.shadow(vec![BoxShadow { color: with_alpha_h(c, 0.6 * (1. - t)), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(8. * t) }])
+                    el.shadow(vec![BoxShadow { color: with_alpha_h(sc, 0.6 * (1. - t)), offset: point(px(0.), px(0.)), blur_radius: px(0.), spread_radius: px(8. * t) }])
                 })
                 .into_any_element()
             } else {
-                ring.shadow(vec![BoxShadow { color: with_alpha_h(c, 0.35), offset: point(px(0.), px(0.)), blur_radius: px(4.), spread_radius: px(3.) }]).into_any_element()
+                ring.shadow(vec![BoxShadow { color: with_alpha_h(sc, 0.35), offset: point(px(0.), px(0.)), blur_radius: px(4.), spread_radius: px(3.) }]).into_any_element()
             }
         }
-        Status::Todo => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(with_alpha_h(c, 0.45)).bg(k.bg).into_any_element(),
-        Status::Dropped => ring.size(px(20.)).mt(px(2.)).mb(px(6.)).border_color(with_alpha_h(k.faint, 0.4)).bg(k.bg).into_any_element(),
+        Status::Todo => ring.size(px(26.)).border_color(sc).bg(k.bg).into_any_element(),
+        Status::Dropped => ring.size(px(26.)).border_color(sc).bg(k.bg).text_color(sc).child("×").into_any_element(),
     };
-    let title_color = if selected || st.status == Status::Doing { k.text } else { k.dim };
-    let mut name = div().w_full().px_1().text_center().whitespace_nowrap().overflow_hidden().text_ellipsis().text_color(title_color).child(st.title.clone());
+    let dot_row = div().h(px(DOT_ROW)).flex().items_center().justify_center().child(dot);
+    let title_color = match st.status {
+        _ if selected => k.text,
+        Status::Doing => k.text,
+        Status::Dropped => k.faint,
+        _ => k.dim,
+    };
+    let mut name = div().mt(px(6.)).w_full().px_1().text_size(px(12.)).line_height(px(16.)).text_center().line_clamp(2).text_ellipsis().text_color(title_color).child(st.title.clone());
     if st.status == Status::Doing {
         name = name.font_weight(FontWeight::BOLD);
     }
@@ -479,32 +515,43 @@ fn station(pane: PaneId, b: &BoardPane, line: &Line, st: &Station, i: usize, n: 
     if st.status == Status::Dropped {
         name = name.line_through();
     }
-    let mut small = div().flex().justify_center().items_center().gap(px(3.)).text_size(px(11.)).text_color(k.faint).child(format!("#{id}"));
+    let tag = div().px(px(5.)).rounded(px(4.)).bg(with_alpha_h(sc, 0.14)).text_color(sc).child(status_label(st.status));
+    let mut small = div().mt(px(3.)).flex().flex_wrap().justify_center().items_center().gap(px(4.)).text_size(px(11.)).text_color(k.faint).child(tag).child(format!("#{id}"));
     for (agent, d) in &st.agents {
         let color = match d.mark() {
-            Some(m) => hsla(m.color(&crate::theme::current(cx).ui)),
+            Some(m) => hsla(m.color(&ui)),
             None => k.idle_dot,
         };
-        small = small.child("·").child(div().size(px(6.)).rounded_full().bg(color)).child(agent.clone());
+        small = small.child(div().flex().items_center().gap(px(3.)).child(div().size(px(6.)).rounded_full().bg(color)).child(agent.clone()));
     }
     let title = st.title.clone();
+    let tip = st.title.clone();
     let drop_line = k.accent;
+    let doing_bg = with_alpha_h(k.accent, 0.08);
+    let body = div()
+        .relative()
+        .w_full()
+        .pt(px(STATION_PAD_TOP))
+        .pb(px(4.))
+        .flex()
+        .flex_col()
+        .items_center()
+        .rounded(px(8.))
+        .when(st.status == Status::Doing || selected, |d| d.bg(doing_bg))
+        .child(dot_row)
+        .child(name)
+        .child(small);
     div()
         .id(("board-station", id as usize))
         .relative()
         .children(rects::recorder(RectId::BoardStation(id)))
         .flex_none()
-        .w(px(STATION_W))
-        .flex()
-        .flex_col()
-        .items_center()
+        .w(px(STATION_W + STATION_GAP))
+        .px(px(STATION_GAP / 2.))
         .cursor_pointer()
-        .rounded(px(6.))
-        .when(selected, |d| d.bg(with_alpha_h(k.accent, 0.08)))
+        .tooltip(move |_, cx| cx.new(|_| crate::sidebar::tooltip::SidebarTooltip::new(vec![tip.clone()])).into())
         .child(rail)
-        .child(dot)
-        .child(name)
-        .child(small)
+        .child(body)
         .on_click(cx.listener(move |ws, _, window, cx| ws.board_select(pane, id, window, cx)))
         .on_mouse_down(MouseButton::Right, cx.listener(move |ws, e: &MouseDownEvent, _, cx| ws.board_open_menu(pane, BoardMenu::Station { id, at: e.position }, cx)))
         .on_drag(DragState { card: id, title }, |d, _, _, cx| cx.new(|_| d.clone()))
