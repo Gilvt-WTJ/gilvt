@@ -220,7 +220,14 @@ fn add_project_label() -> SharedString {
 /// The 「＋ 添加项目」 form above the map: directory (with 「选择文件夹…」) and first task; ⏎ adds, Esc cancels.
 fn add_project_form(pane: PaneId, form: &super::AddProjectForm, fields: &super::AddProjectFields, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
     let label = |text: &'static str| div().flex_none().text_color(k.dim).child(text);
-    let input = |rect: RectId, w: f32, field: gpui::Entity<crate::sidebar::rename::RenameField>| div().relative().children(rects::recorder(rect)).w(px(w)).child(field);
+    // RenameField has no mouse handling of its own: a click on the box moves the focus into it.
+    let input = |rect: RectId, w: f32, field: gpui::Entity<crate::sidebar::rename::RenameField>| {
+        let target = field.clone();
+        div().relative().children(rects::recorder(rect)).w(px(w)).child(field).on_mouse_down(MouseButton::Left, move |_, window, cx| {
+            let handle = gpui::Focusable::focus_handle(target.read(cx), cx);
+            window.focus(&handle);
+        })
+    };
     let row = div()
         .flex()
         .flex_wrap()
