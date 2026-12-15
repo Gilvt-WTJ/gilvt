@@ -18,11 +18,13 @@ pub const MAX_CHARS: usize = 80;
 pub struct RenameText {
     text: String,
     all_selected: bool,
+    /// Longest text kept; [`MAX_CHARS`] unless the field holds something longer by nature (a path).
+    max_chars: usize,
 }
 
 impl RenameText {
     pub fn new(current: &str) -> Self {
-        RenameText { text: current.to_string(), all_selected: !current.is_empty() }
+        RenameText { text: current.to_string(), all_selected: !current.is_empty(), max_chars: MAX_CHARS }
     }
 
     pub fn text(&self) -> &str {
@@ -33,14 +35,19 @@ impl RenameText {
         self.all_selected
     }
 
-    /// Typed or pasted text: its first line without control characters, up to [`MAX_CHARS`].
+    /// Raises (or lowers) the length cap; a path easily runs past [`MAX_CHARS`].
+    pub fn set_max_chars(&mut self, max_chars: usize) {
+        self.max_chars = max_chars;
+    }
+
+    /// Typed or pasted text: its first line without control characters, up to the length cap.
     pub fn insert(&mut self, typed: &str) {
         let clean: String = typed.lines().next().unwrap_or("").chars().filter(|c| !c.is_control()).collect();
         if self.all_selected {
             self.text.clear();
             self.all_selected = false;
         }
-        let room = MAX_CHARS.saturating_sub(self.text.chars().count());
+        let room = self.max_chars.saturating_sub(self.text.chars().count());
         self.text.extend(clean.chars().take(room));
     }
 
@@ -122,6 +129,11 @@ impl RenameField {
         self.text.text()
     }
 
+    /// Longest text the field keeps (default [`MAX_CHARS`]); paths need more.
+    pub fn set_max_chars(&mut self, max_chars: usize) {
+        self.text.set_max_chars(max_chars);
+    }
+
     /// Starts with the cursor after the text instead of all of it selected (typing adds, not replaces).
     pub fn deselect(&mut self) {
         self.text.deselect();
@@ -129,7 +141,9 @@ impl RenameField {
 
     /// Replaces the text (a value filled in for the user), cursor after it.
     pub fn set_text(&mut self, text: &str, cx: &mut Context<Self>) {
+        let max_chars = self.text.max_chars;
         self.text = RenameText::new(text);
+        self.text.set_max_chars(max_chars);
         self.text.deselect();
         self.marked = None;
         cx.notify();
@@ -279,6 +293,20 @@ mod tests {
         assert!(!empty.all_selected());
         empty.backspace();
         assert_eq!(empty.text(), "");
+    }
+
+    #[test]
+    fn a_raised_cap_keeps_typing_after_a_long_prefill() {
+        let long = format!("/private/var/folders/{}/home/work/ak24", "x".repeat(MAX_CHARS));
+        let mut capped = RenameText::new(&long);
+        capped.deselect();
+        capped.insert("/no-such-dir");
+        assert_eq!(capped.text(), long, "the default cap swallows what is typed after a long path");
+        let mut path = RenameText::new(&long);
+        path.set_max_chars(1024);
+        path.deselect();
+        path.insert("/no-such-dir");
+        assert_eq!(path.text(), format!("{long}/no-such-dir"));
     }
 
     #[test]

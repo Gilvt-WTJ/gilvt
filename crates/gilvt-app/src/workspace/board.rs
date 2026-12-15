@@ -13,6 +13,9 @@ use crate::board::{AddProjectFields, AddProjectForm, BoardMenu, BoardPane, Board
 use crate::pane_tree::{next_pane_id, PaneId, PaneTree};
 use crate::sidebar::rename::{RenameEvent, RenameField};
 
+/// Longest path the 「＋ 添加项目」 directory input keeps (macOS PATH_MAX).
+const PATH_MAX_CHARS: usize = 1024;
+
 impl Workspace {
     /// This window's board pane.
     pub(crate) fn board_pane(&self) -> Option<PaneId> {
@@ -300,6 +303,8 @@ impl Workspace {
         let prefill = cwd.as_ref().map(|p| p.display().to_string()).unwrap_or_default();
         let dir = cx.new(|cx| {
             let mut f = crate::sidebar::rename::RenameField::with_placeholder(&prefill, crate::i18n::text("项目目录", "Project directory"), window, cx);
+            // The prefilled path alone can pass the name cap (80), which would swallow everything typed after it.
+            f.set_max_chars(PATH_MAX_CHARS);
             f.deselect();
             f
         });
