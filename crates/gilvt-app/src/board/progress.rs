@@ -157,7 +157,7 @@ mod tests {
     use super::*;
 
     fn snapshot() -> Snapshot {
-        let p = |id, path: &str| ProjectView { id, name: format!("p{id}"), path: path.into(), color: None, missing: false, tasks: vec![], loose: vec![] };
+        let p = |id, path: &str| ProjectView { id, name: format!("p{id}"), path: path.into(), name_source: gilvt_board::NameSource::Dir, color: None, missing: false, tasks: vec![], loose: vec![] };
         Snapshot { projects: vec![p(1, "/work/gilvt"), p(2, "/work/gilvt/sub")] }
     }
 

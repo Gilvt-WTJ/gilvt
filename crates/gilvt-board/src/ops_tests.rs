@@ -70,7 +70,7 @@ fn add_task_with_parent_is_invalid() {
 fn set_status_records_event_and_link() {
     let (_d, mut b) = new_board();
     let id = add_change(&mut b, None, "c");
-    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None }, Some(&claude()), 200).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None, by_user: false }, Some(&claude()), 200).unwrap();
     let d = b.card_detail(id).unwrap();
     assert_eq!(d.card.status, Some(Status::Doing));
     let kinds: Vec<_> = d.events.iter().map(|e| e.kind.as_str()).collect();
@@ -87,9 +87,9 @@ fn conclusion_prefers_last_done_note() {
     let id = add_change(&mut b, None, "c");
     b.apply(&Op::SetNotes { id, text: "计划".into() }, None, 1).unwrap();
     assert_eq!(b.card_detail(id).unwrap().conclusion.as_deref(), Some("计划"));
-    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("第一次".into()) }, None, 2).unwrap();
-    b.apply(&Op::SetStatus { id, status: Status::Todo, note: None }, None, 3).unwrap();
-    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("最终".into()) }, None, 4).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("第一次".into()), by_user: false }, None, 2).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Todo, note: None, by_user: false }, None, 3).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("最终".into()), by_user: false }, None, 4).unwrap();
     assert_eq!(b.card_detail(id).unwrap().conclusion.as_deref(), Some("最终"));
     let other = add_change(&mut b, None, "empty");
     assert_eq!(b.card_detail(other).unwrap().conclusion, None);
@@ -125,7 +125,7 @@ fn move_changes_parent_and_order() {
 fn delete_removes_events() {
     let (_d, mut b) = new_board();
     let id = add_change(&mut b, None, "c");
-    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None }, Some(&claude()), 2).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Doing, note: None, by_user: false }, Some(&claude()), 2).unwrap();
     b.apply(&Op::Delete { id }, None, 3).unwrap();
     assert_eq!(b.card_detail(id), Err(BoardError::NotFound(id)));
     for t in ["events", "card_sessions"] {
@@ -159,7 +159,7 @@ fn delete_tree_removes_task_and_its_changes() {
     let other = add_task(&mut b, "other");
     let keep = add_change(&mut b, Some(other), "keep");
     for id in [t, a, c, keep] {
-        b.apply(&Op::SetStatus { id, status: Status::Doing, note: None }, Some(&claude()), 2).unwrap();
+        b.apply(&Op::SetStatus { id, status: Status::Doing, note: None, by_user: false }, Some(&claude()), 2).unwrap();
     }
     let applied = b.apply(&Op::DeleteTree { id: t }, None, 3).unwrap();
     assert_eq!(applied.ids, vec![t, a, c]);
@@ -193,7 +193,7 @@ fn delete_project_removes_everything() {
     let t = add_task(&mut b, "t");
     let a = add_change(&mut b, Some(t), "a");
     let loose = add_change(&mut b, None, "loose");
-    b.apply(&Op::SetStatus { id: a, status: Status::Doing, note: None }, Some(&claude()), 2).unwrap();
+    b.apply(&Op::SetStatus { id: a, status: Status::Doing, note: None, by_user: false }, Some(&claude()), 2).unwrap();
     let other = Op::Add { project_dir: "/tmp/gilvt-board-test/proj-b".into(), title: "o".into(), parent: None, task: false, note: None };
     let o = b.apply(&other, None, 5).unwrap().ids[0];
     let project = b.card_detail(t).unwrap().project.id;
@@ -223,11 +223,11 @@ fn next_skips_done_tasks_and_non_todo() {
     let b2 = add_change(&mut b, Some(t2), "b2");
     let t3 = add_task(&mut b, "t3");
     let c1 = add_change(&mut b, Some(t3), "c1");
-    b.apply(&Op::SetStatus { id: t1, status: Status::Done, note: None }, None, 2).unwrap();
+    b.apply(&Op::SetStatus { id: t1, status: Status::Done, note: None, by_user: false }, None, 2).unwrap();
     assert_eq!(b.next(&proj()).unwrap(), Some(b1));
-    b.apply(&Op::SetStatus { id: b1, status: Status::Doing, note: None }, None, 3).unwrap();
+    b.apply(&Op::SetStatus { id: b1, status: Status::Doing, note: None, by_user: false }, None, 3).unwrap();
     assert_eq!(b.next(&proj()).unwrap(), Some(b2));
-    b.apply(&Op::SetStatus { id: b2, status: Status::Dropped, note: None }, None, 4).unwrap();
+    b.apply(&Op::SetStatus { id: b2, status: Status::Dropped, note: None, by_user: false }, None, 4).unwrap();
     assert_eq!(b.next(&proj()).unwrap(), Some(c1));
     assert_eq!(b.next(&PathBuf::from("/nope")).unwrap(), None);
 }
@@ -241,9 +241,9 @@ fn progress_counts_done_over_not_dropped() {
     let c2 = add_change(&mut b, Some(t), "2");
     let c3 = add_change(&mut b, None, "3");
     let _c4 = add_change(&mut b, Some(t), "4");
-    b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None }, None, 2).unwrap();
-    b.apply(&Op::SetStatus { id: c2, status: Status::Dropped, note: None }, None, 2).unwrap();
-    b.apply(&Op::SetStatus { id: c3, status: Status::Done, note: None }, None, 2).unwrap();
+    b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None, by_user: false }, None, 2).unwrap();
+    b.apply(&Op::SetStatus { id: c2, status: Status::Dropped, note: None, by_user: false }, None, 2).unwrap();
+    b.apply(&Op::SetStatus { id: c3, status: Status::Done, note: None, by_user: false }, None, 2).unwrap();
     assert_eq!(b.progress(&proj()).unwrap(), Some((2, 3)));
 }
 
@@ -309,7 +309,7 @@ fn concurrent_writers_lose_nothing() {
 
 #[test]
 fn op_json_round_trips_with_op_tag() {
-    let op = Op::SetStatus { id: 3, status: Status::Doing, note: None };
+    let op = Op::SetStatus { id: 3, status: Status::Doing, note: None, by_user: false };
     let v = serde_json::to_value(&op).unwrap();
     assert_eq!(v["op"], "set_status");
     assert_eq!(v["status"], "doing");
@@ -327,7 +327,7 @@ fn note_text_is_trimmed_and_empty_is_rejected() {
         BoardError::Invalid("备注不能为空".into())
     );
     b.apply(&Op::Note { id, text: "  hi  ".into() }, None, 3).unwrap();
-    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("   ".into()) }, None, 4).unwrap();
+    b.apply(&Op::SetStatus { id, status: Status::Done, note: Some("   ".into()), by_user: false }, None, 4).unwrap();
     let d = b.card_detail(id).unwrap();
     assert_eq!(d.events.iter().find(|e| e.kind == "note").unwrap().text, "hi");
     assert_eq!(d.events.last().unwrap().text, "");
@@ -340,11 +340,110 @@ fn card_detail_lists_the_line_siblings() {
     let task = add_task(&mut b, "t");
     let a = add_change(&mut b, Some(task), "a");
     let c = add_change(&mut b, Some(task), "c");
-    b.apply(&Op::SetStatus { id: a, status: Status::Done, note: None }, None, 200).unwrap();
+    b.apply(&Op::SetStatus { id: a, status: Status::Done, note: None, by_user: false }, None, 200).unwrap();
     let d = b.card_detail(c).unwrap();
     assert_eq!(d.position, (2, 2));
     assert_eq!(d.siblings, vec![(a, Status::Done), (c, Status::Todo)]);
     assert!(d.missing, "the test project directory does not exist");
     let t = b.card_detail(task).unwrap();
     assert_eq!(t.siblings, vec![(task, Status::Doing)], "a task's status is summarised");
+}
+
+fn unread(b: &Board, id: i64) -> bool {
+    let snap = b.snapshot().unwrap();
+    let p = &snap.projects[0];
+    p.tasks.iter().flat_map(|t| t.changes.iter()).chain(p.loose.iter()).find(|c| c.id == id).unwrap().unread
+}
+
+fn set(b: &mut Board, id: i64, status: Status, by_user: bool, now: i64) {
+    b.apply(&Op::SetStatus { id, status, note: None, by_user }, None, now).unwrap();
+}
+
+#[test]
+fn done_sets_unread_unless_by_user() {
+    let (_d, mut b) = new_board();
+    let a = add_change(&mut b, None, "a");
+    let c = add_change(&mut b, None, "c");
+    assert!(!unread(&b, a));
+    set(&mut b, a, Status::Done, false, 700);
+    set(&mut b, c, Status::Done, true, 8);
+    assert!(unread(&b, a));
+    assert!(!unread(&b, c));
+    let snap = b.snapshot().unwrap();
+    assert_eq!(snap.projects[0].loose[0].last_event_at, 700);
+}
+
+#[test]
+fn reopen_clears_unread() {
+    let (_d, mut b) = new_board();
+    let a = add_change(&mut b, None, "a");
+    set(&mut b, a, Status::Done, false, 2);
+    set(&mut b, a, Status::Todo, false, 3);
+    assert!(!unread(&b, a));
+}
+
+#[test]
+fn mark_read_and_mark_all_read() {
+    let (_d, mut b) = new_board();
+    let other = PathBuf::from("/tmp/gilvt-board-test/proj-b");
+    let a = add_change(&mut b, None, "a");
+    let c = add_change(&mut b, None, "c");
+    let x = b.apply(&Op::Add { project_dir: other, title: "x".into(), parent: None, task: false, note: None }, None, 1).unwrap();
+    let x = x.ids[0];
+    for id in [a, c, x] {
+        set(&mut b, id, Status::Done, false, 2);
+    }
+    b.apply(&Op::MarkRead { ids: vec![a, 9999] }, None, 3).unwrap();
+    assert!(!unread(&b, a));
+    assert!(unread(&b, c));
+    let p0 = b.snapshot().unwrap().projects[0].id;
+    let applied = b.apply(&Op::MarkAllRead { project: Some(p0) }, None, 4).unwrap();
+    assert_eq!(applied.ids, vec![c]);
+    assert!(!unread(&b, c));
+    assert!(b.snapshot().unwrap().projects[1].loose[0].unread);
+    let applied = b.apply(&Op::MarkAllRead { project: None }, None, 5).unwrap();
+    assert_eq!(applied.ids, vec![x]);
+    assert!(!b.snapshot().unwrap().projects[1].loose[0].unread);
+}
+
+#[test]
+fn agent_name_does_not_override_user() {
+    let (_d, mut b) = new_board();
+    add_change(&mut b, None, "a");
+    let snap = b.snapshot().unwrap();
+    assert_eq!(snap.projects[0].name_source, crate::NameSource::Dir);
+    let pid = snap.projects[0].id;
+    b.apply(&Op::NameProject { project_dir: proj(), name: "Agent Box".into() }, None, 2).unwrap();
+    let p = &b.snapshot().unwrap().projects[0];
+    assert_eq!((p.name.as_str(), p.name_source), ("Agent Box", crate::NameSource::Agent));
+    b.apply(&Op::RenameProject { project: pid, name: "我的".into() }, None, 3).unwrap();
+    let applied = b.apply(&Op::NameProject { project_dir: proj(), name: "Other".into() }, None, 4).unwrap();
+    assert_eq!(applied.label.as_deref(), Some("我的"));
+    let p = &b.snapshot().unwrap().projects[0];
+    assert_eq!((p.name.as_str(), p.name_source), ("我的", crate::NameSource::User));
+}
+
+#[test]
+fn name_is_trimmed_and_limited_to_40() {
+    let (_d, mut b) = new_board();
+    assert!(matches!(
+        b.apply(&Op::NameProject { project_dir: proj(), name: "   ".into() }, None, 1),
+        Err(BoardError::Invalid(_))
+    ));
+    let long = "名".repeat(50);
+    b.apply(&Op::NameProject { project_dir: proj(), name: format!("  {long}  ") }, None, 1).unwrap();
+    assert_eq!(b.snapshot().unwrap().projects[0].name, "名".repeat(40));
+    b.apply(&Op::NameProject { project_dir: proj(), name: "  Box  ".into() }, None, 1).unwrap();
+    assert_eq!(b.snapshot().unwrap().projects[0].name, "Box");
+}
+
+#[test]
+fn new_project_takes_readme_name() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("README.md"), "intro\n# Gilvt 终端\n").unwrap();
+    let (_d, mut b) = new_board();
+    b.apply(&Op::Add { project_dir: dir.path().into(), title: "a".into(), parent: None, task: false, note: None }, None, 1)
+        .unwrap();
+    let p = &b.snapshot().unwrap().projects[0];
+    assert_eq!((p.name.as_str(), p.name_source), ("Gilvt 终端", crate::NameSource::Readme));
 }

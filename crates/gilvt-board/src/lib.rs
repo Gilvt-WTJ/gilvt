@@ -10,10 +10,10 @@ mod types;
 
 pub use db::{default_path, Access, Board, Opened};
 pub use ops::{Applied, Op};
-pub use project::{project_of, resolve_project_dir};
+pub use project::{project_of, readme_name, resolve_project_dir};
 pub use query::{task_status, CardDetail, CardView, EventView, LinkView, ProjectRef, ProjectView, Snapshot, TaskView};
 pub use render::{applied_text, export_markdown, list_json, list_text, onboarding_hint, show_text, summary};
-pub use types::{BoardError, CardId, Kind, ProjectId, SessionRef, Status};
+pub use types::{BoardError, CardId, Kind, NameSource, ProjectId, SessionRef, Status};
 
 #[cfg(test)]
 mod db_tests;

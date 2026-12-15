@@ -38,13 +38,13 @@ fn parses_every_subcommand() {
         p("add --under 3 a b").unwrap(),
         Cmd::Write(Op::Add { project_dir: dir.clone(), title: "a b".into(), parent: Some(3), task: false, note: None })
     );
-    assert_eq!(p("start 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Doing, note: None }));
+    assert_eq!(p("start 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Doing, note: None, by_user: false }));
     assert_eq!(
         p("done 6 --note ok").unwrap(),
-        Cmd::Write(Op::SetStatus { id: 6, status: Status::Done, note: Some("ok".into()) })
+        Cmd::Write(Op::SetStatus { id: 6, status: Status::Done, note: Some("ok".into()), by_user: false })
     );
-    assert_eq!(p("drop 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Dropped, note: None }));
-    assert_eq!(p("reopen 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Todo, note: None }));
+    assert_eq!(p("drop 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Dropped, note: None, by_user: false }));
+    assert_eq!(p("reopen 6").unwrap(), Cmd::Write(Op::SetStatus { id: 6, status: Status::Todo, note: None, by_user: false }));
     assert_eq!(p("note 6 hello there").unwrap(), Cmd::Write(Op::Note { id: 6, text: "hello there".into() }));
     assert_eq!(p("rename 6 新名").unwrap(), Cmd::Write(Op::Rename { id: 6, title: "新名".into() }));
     assert_eq!(p("move 6 --under 3 --before 5").unwrap(), Cmd::Write(Op::Move { id: 6, parent: Some(3), before: Some(5) }));
@@ -53,6 +53,8 @@ fn parses_every_subcommand() {
     assert_eq!(p("rm-project /x").unwrap(), Cmd::RemoveProject { dir: "/x".into() });
     assert!(p("rm-project").is_err());
     assert_eq!(p("link 6").unwrap(), Cmd::Write(Op::Link { id: 6 }));
+    assert_eq!(p("name Agent Box").unwrap(), Cmd::Write(Op::NameProject { project_dir: "/proj".into(), name: "Agent Box".into() }));
+    assert!(p("name").is_err());
     assert!(p("bogus").is_err());
     assert!(p("start").is_err());
     assert!(p("start x").is_err());

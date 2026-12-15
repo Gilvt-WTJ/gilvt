@@ -176,7 +176,7 @@ impl Workspace {
 
     pub(crate) fn board_set_status(&mut self, pane: PaneId, id: CardId, status: Status, cx: &mut Context<Self>) {
         self.board_close_menu(pane, cx);
-        self.board_apply(pane, Op::SetStatus { id, status, note: None }, cx);
+        self.board_apply(pane, Op::SetStatus { id, status, note: None, by_user: true }, cx);
     }
 
     /// 删除… on a station or task (menu, hover button, detail panel): the confirm bar asks first.

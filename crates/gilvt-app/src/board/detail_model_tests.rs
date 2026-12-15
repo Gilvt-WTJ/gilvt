@@ -19,7 +19,7 @@ fn ev(at: i64, kind: &str, text: &str, by: Option<&str>) -> EventView {
 fn detail(status: Status, siblings: Vec<(i64, Status)>, sessions: Vec<LinkView>) -> CardDetail {
     let position = (siblings.iter().position(|(id, _)| *id == 12).unwrap() + 1, siblings.len());
     CardDetail {
-        card: CardView { id: 12, kind: Kind::Change, title: "写测试".into(), status: Some(status), notes: "先写失败的测试".into(), sessions, updated_at: 0 },
+        card: CardView { id: 12, kind: Kind::Change, title: "写测试".into(), status: Some(status), notes: "先写失败的测试".into(), sessions, updated_at: 0, unread: false, last_event_at: 0 },
         project: ProjectRef { id: 1, name: "gilvt".into(), path: PathBuf::from("/p") },
         task: Some((3, "看板".into())),
         position,

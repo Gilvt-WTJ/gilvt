@@ -510,7 +510,7 @@ fn waiting_on_subagents_status_line() {
 }
 
 fn board_card(id: i64, kind: gilvt_board::Kind, status: Option<gilvt_board::Status>) -> gilvt_board::CardView {
-    gilvt_board::CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0 }
+    gilvt_board::CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0 }
 }
 
 fn board_snapshot() -> gilvt_board::Snapshot {
@@ -524,6 +524,7 @@ fn board_snapshot() -> gilvt_board::Snapshot {
         projects: vec![gilvt_board::ProjectView {
             id: 7,
             name: "gilvt".into(),
+            name_source: gilvt_board::NameSource::Dir,
             path: "/work/gilvt".into(),
             color: None,
             missing: false,

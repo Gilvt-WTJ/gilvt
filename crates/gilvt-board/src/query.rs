@@ -1,4 +1,4 @@
-use crate::{Board, BoardError, CardId, Kind, ProjectId, SessionRef, Status};
+use crate::{Board, BoardError, CardId, Kind, NameSource, ProjectId, SessionRef, Status};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -20,6 +20,10 @@ pub struct CardView {
     pub notes: String,
     pub sessions: Vec<LinkView>,
     pub updated_at: i64,
+    /// Became done and the user has not looked at it yet.
+    pub unread: bool,
+    /// Time of its newest event (0 when it has none).
+    pub last_event_at: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -32,6 +36,7 @@ pub struct TaskView {
 pub struct ProjectView {
     pub id: ProjectId,
     pub name: String,
+    pub name_source: NameSource,
     pub path: PathBuf,
     pub color: Option<String>,
     /// The directory no longer exists.
@@ -157,11 +162,20 @@ fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
                 links.entry(card).or_default().push(link);
             }
         }
+        let mut last_event: HashMap<CardId, i64> = HashMap::new();
+        {
+            let mut stmt = tx.prepare("SELECT card_id, MAX(at) FROM events GROUP BY card_id")?;
+            let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))?;
+            for row in rows {
+                let (card, at) = row?;
+                last_event.insert(card, at);
+            }
+        }
         // (project, parent, view) in display order.
         let mut cards: Vec<(ProjectId, Option<CardId>, CardView)> = Vec::new();
         {
             let mut stmt = tx.prepare(
-                "SELECT id, project_id, parent_id, kind, title, status, notes, updated_at FROM cards ORDER BY \"order\", id",
+                "SELECT id, project_id, parent_id, kind, title, status, notes, updated_at, unread FROM cards ORDER BY \"order\", id",
             )?;
             let rows = stmt.query_map([], |r| {
                 Ok((
@@ -173,26 +187,44 @@ fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
                     r.get::<_, Option<String>>(5)?,
                     r.get::<_, String>(6)?,
                     r.get::<_, i64>(7)?,
+                    r.get::<_, bool>(8)?,
                 ))
             })?;
             for row in rows {
-                let (id, project, parent, kind, title, status, notes, updated_at) = row?;
+                let (id, project, parent, kind, title, status, notes, updated_at, unread) = row?;
                 let kind = Kind::parse(&kind).ok_or_else(|| bad("类型", &kind))?;
                 let status = match status {
                     Some(s) => Some(Status::parse(&s).ok_or_else(|| bad("状态", &s))?),
                     None => None,
                 };
                 let sessions = links.remove(&id).unwrap_or_default();
-                cards.push((project, parent, CardView { id, kind, title, status, notes, sessions, updated_at }));
+                cards.push((project, parent, CardView {
+                    id,
+                    kind,
+                    title,
+                    status,
+                    notes,
+                    sessions,
+                    updated_at,
+                    unread,
+                    last_event_at: last_event.get(&id).copied().unwrap_or(0),
+                }));
             }
         }
         let mut projects = Vec::new();
-        let mut stmt = tx.prepare("SELECT id, path, name, color FROM projects ORDER BY \"order\", id")?;
+        let mut stmt = tx.prepare("SELECT id, path, name, color, name_source FROM projects ORDER BY \"order\", id")?;
         let rows = stmt.query_map([], |r| {
-            Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?, r.get::<_, String>(2)?, r.get::<_, Option<String>>(3)?))
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, Option<String>>(3)?,
+                r.get::<_, String>(4)?,
+            ))
         })?;
         for row in rows {
-            let (id, path, name, color) = row?;
+            let (id, path, name, color, source) = row?;
+            let name_source = NameSource::parse(&source).ok_or_else(|| bad("名称来源", &source))?;
             let mut tasks: Vec<TaskView> = Vec::new();
             let mut loose = Vec::new();
             for (_, _, c) in cards.iter().filter(|(p, parent, c)| *p == id && parent.is_none() && c.kind == Kind::Task) {
@@ -205,7 +237,7 @@ fn read_snapshot(tx: &rusqlite::Connection) -> Result<Snapshot, BoardError> {
                 }
             }
             let missing = !Path::new(&path).exists();
-            projects.push(ProjectView { id, name, path: PathBuf::from(path), color, missing, tasks, loose });
+            projects.push(ProjectView { id, name, name_source, path: PathBuf::from(path), color, missing, tasks, loose });
         }
         Ok(Snapshot { projects })
     }

@@ -1,4 +1,4 @@
-use crate::{Access, Board, BoardError, CardId, Kind, ProjectId, SessionRef, Status};
+use crate::{Access, Board, BoardError, CardId, Kind, NameSource, ProjectId, SessionRef, Status};
 use rusqlite::{params, OptionalExtension, Transaction, TransactionBehavior};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
@@ -26,6 +26,9 @@ pub enum Op {
         status: Status,
         #[serde(default)]
         note: Option<String>,
+        /// Sent from the GUI: a station the user marks done there is already read.
+        #[serde(default)]
+        by_user: bool,
     },
     Note {
         id: CardId,
@@ -59,9 +62,23 @@ pub enum Op {
     Link {
         id: CardId,
     },
+    /// A user's rename: it wins over every automatic name from then on.
     RenameProject {
         project: ProjectId,
         name: String,
+    },
+    /// An agent's name for the project at `project_dir` (created if new); ignored when the user named it.
+    NameProject {
+        project_dir: PathBuf,
+        name: String,
+    },
+    MarkRead {
+        ids: Vec<CardId>,
+    },
+    /// Every unread station, or only those of `project`.
+    MarkAllRead {
+        #[serde(default)]
+        project: Option<ProjectId>,
     },
 }
 
@@ -131,12 +148,13 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             }
             Ok(Applied { ids, project, label: None })
         }
-        Op::SetStatus { id, status, note } => {
+        Op::SetStatus { id, status, note, by_user } => {
             let c = card_row(tx, *id)?;
             let note = note.as_deref().map(str::trim).filter(|n| !n.is_empty());
+            let unread = *status == Status::Done && !by_user;
             tx.execute(
-                "UPDATE cards SET status = ?1, updated_at = ?2 WHERE id = ?3",
-                params![status.as_str(), now, id],
+                "UPDATE cards SET status = ?1, updated_at = ?2, unread = ?3 WHERE id = ?4",
+                params![status.as_str(), now, unread, id],
             )?;
             let (event, role) = match status {
                 Status::Todo => ("reopened", None),
@@ -228,11 +246,43 @@ fn apply_in(tx: &Transaction, op: &Op, by: Option<&SessionRef>, now: i64) -> Res
             if name.is_empty() {
                 return Err(BoardError::Invalid("项目名不能为空".into()));
             }
-            let n = tx.execute("UPDATE projects SET name = ?1 WHERE id = ?2", params![name, project])?;
+            let n = tx.execute("UPDATE projects SET name = ?1, name_source = 'user' WHERE id = ?2", params![name, project])?;
             if n == 0 {
                 return Err(BoardError::Invalid(format!("项目 {project} 不存在")));
             }
             Ok(Applied { ids: vec![], project: *project, label: None })
+        }
+        Op::NameProject { project_dir, name } => {
+            let name = crate::project::clip_name(name).ok_or_else(|| BoardError::Invalid("项目名不能为空".into()))?;
+            let project = ensure_project(tx, project_dir, now)?;
+            tx.execute(
+                "UPDATE projects SET name = ?1, name_source = 'agent' WHERE id = ?2 AND name_source != 'user'",
+                params![name, project],
+            )?;
+            let current: String = tx.query_row("SELECT name FROM projects WHERE id = ?1", [project], |r| r.get(0))?;
+            Ok(Applied { ids: vec![], project, label: Some(current) })
+        }
+        Op::MarkRead { ids } => {
+            let mut project = 0;
+            for id in ids {
+                // Cards deleted meanwhile are simply skipped.
+                let Some(p) = tx.query_row("SELECT project_id FROM cards WHERE id = ?1", [id], |r| r.get::<_, i64>(0)).optional()?
+                else {
+                    continue;
+                };
+                if project == 0 {
+                    project = p;
+                }
+                tx.execute("UPDATE cards SET unread = 0 WHERE id = ?1", [id])?;
+            }
+            Ok(Applied { ids: ids.clone(), project, label: None })
+        }
+        Op::MarkAllRead { project } => {
+            let mut stmt = tx.prepare("SELECT id FROM cards WHERE unread = 1 AND (?1 IS NULL OR project_id = ?1) ORDER BY id")?;
+            let ids: Vec<CardId> = stmt.query_map([project], |r| r.get(0))?.collect::<Result<_, _>>()?;
+            drop(stmt);
+            tx.execute("UPDATE cards SET unread = 0 WHERE unread = 1 AND (?1 IS NULL OR project_id = ?1)", [project])?;
+            Ok(Applied { ids, project: project.unwrap_or(0), label: None })
         }
     }
 }
@@ -268,11 +318,14 @@ fn ensure_project(tx: &Transaction, dir: &Path, now: i64) -> Result<ProjectId, B
     if let Some(id) = tx.query_row("SELECT id FROM projects WHERE path = ?1", [&path], |r| r.get(0)).optional()? {
         return Ok(id);
     }
-    let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+    let (name, source) = match crate::project::readme_name(dir) {
+        Some(n) => (n, NameSource::Readme),
+        None => (dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone()), NameSource::Dir),
+    };
     let order: i64 = tx.query_row("SELECT COALESCE(MAX(\"order\"), 0) + ?1 FROM projects", [STEP], |r| r.get(0))?;
     tx.execute(
-        "INSERT INTO projects (path, name, color, \"order\", created_at) VALUES (?1, ?2, NULL, ?3, ?4)",
-        params![path, name, order, now],
+        "INSERT INTO projects (path, name, color, \"order\", created_at, name_source) VALUES (?1, ?2, NULL, ?3, ?4, ?5)",
+        params![path, name, order, now, source.as_str()],
     )?;
     Ok(tx.last_insert_rowid())
 }

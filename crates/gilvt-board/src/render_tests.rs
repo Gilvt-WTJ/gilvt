@@ -2,7 +2,7 @@ use crate::ops_tests::{add_change, add_task, new_board, proj};
 use crate::{applied_text, export_markdown, list_json, list_text, show_text, summary, Op, SessionRef, Status};
 
 fn set(b: &mut crate::Board, id: i64, status: Status) {
-    b.apply(&Op::SetStatus { id, status, note: None }, None, 10).unwrap();
+    b.apply(&Op::SetStatus { id, status, note: None, by_user: false }, None, 10).unwrap();
 }
 
 #[test]
@@ -106,7 +106,7 @@ fn export_markdown_matches_spec_format() {
     let c2 = add_change(&mut b, Some(t), "命令行");
     let sess = SessionRef { agent: "claude".into(), session_id: "abc123".into() };
     b.apply(&Op::SetNotes { id: c1, text: "用 SQLite".into() }, None, 1).unwrap();
-    b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None }, Some(&sess), 1_800_000_000).unwrap();
+    b.apply(&Op::SetStatus { id: c1, status: Status::Done, note: None, by_user: false }, Some(&sess), 1_800_000_000).unwrap();
     set(&mut b, c2, Status::Doing);
     add_change(&mut b, None, "零散");
     let md = export_markdown(&b, Some(&proj())).unwrap();
@@ -132,7 +132,7 @@ fn show_text_has_context_notes_and_history() {
     let c = add_change(&mut b, Some(t), "第二站");
     let sess = SessionRef { agent: "claude".into(), session_id: "abc".into() };
     b.apply(&Op::SetNotes { id: c, text: "要做的事".into() }, None, 1).unwrap();
-    b.apply(&Op::SetStatus { id: c, status: Status::Done, note: Some("搞定".into()) }, Some(&sess), 1_800_000_000).unwrap();
+    b.apply(&Op::SetStatus { id: c, status: Status::Done, note: Some("搞定".into()), by_user: false }, Some(&sess), 1_800_000_000).unwrap();
     let text = show_text(&b.card_detail(c).unwrap());
     let at = crate::timefmt::local_iso_minute(1_800_000_000);
     assert!(text.starts_with(&format!("#{c} 第二站 [完成]\n项目 proj-a › 任务 #{t} 项目看板 · 第 2/2 站\n")), "{text}");
@@ -156,8 +156,8 @@ fn applied_text_messages() {
     assert_eq!(many, "已添加 #2 #3 #4 到 #1 项目看板");
     let one = text_of(&mut b, Op::Add { project_dir: proj(), title: "x".into(), parent: Some(1), task: false, note: None });
     assert_eq!(one, "已添加 #5 x 到 #1 项目看板");
-    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Doing, note: None }), "#2 a → 进行中");
-    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Done, note: Some("ok".into()) }), "#2 a → 完成");
+    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Doing, note: None, by_user: false }), "#2 a → 进行中");
+    assert_eq!(text_of(&mut b, Op::SetStatus { id: 2, status: Status::Done, note: Some("ok".into()), by_user: false }), "#2 a → 完成");
     assert_eq!(text_of(&mut b, Op::Rename { id: 3, title: "bb".into() }), "#3 已改名为 bb");
     assert_eq!(text_of(&mut b, Op::Note { id: 3, text: "n".into() }), "已备注 #3 bb");
     assert_eq!(text_of(&mut b, Op::Delete { id: 5 }), "已删除 #5");

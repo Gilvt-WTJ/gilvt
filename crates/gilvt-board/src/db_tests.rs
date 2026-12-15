@@ -11,7 +11,7 @@ fn table_columns(conn: &Connection, table: &str) -> Vec<String> {
 }
 
 #[test]
-fn fresh_db_has_schema_v1() {
+fn fresh_db_has_schema_v2() {
     let dir = tempfile::tempdir().unwrap();
     let path = db_path(&dir);
     let (board, opened) = Board::open(&path).unwrap();
@@ -21,14 +21,14 @@ fn fresh_db_has_schema_v1() {
 
     let conn = Connection::open(&path).unwrap();
     let v: String = conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
-    assert_eq!(v, "1");
+    assert_eq!(v, "2");
     let mode: String = conn.query_row("PRAGMA journal_mode", [], |r| r.get(0)).unwrap();
     assert_eq!(mode, "wal");
     assert_eq!(table_columns(&conn, "meta"), ["key", "value"]);
-    assert_eq!(table_columns(&conn, "projects"), ["id", "path", "name", "color", "order", "created_at"]);
+    assert_eq!(table_columns(&conn, "projects"), ["id", "path", "name", "color", "order", "created_at", "name_source"]);
     assert_eq!(
         table_columns(&conn, "cards"),
-        ["id", "project_id", "parent_id", "kind", "title", "status", "notes", "order", "created_at", "updated_at"]
+        ["id", "project_id", "parent_id", "kind", "title", "status", "notes", "order", "created_at", "updated_at", "unread"]
     );
     assert_eq!(table_columns(&conn, "events"), ["id", "card_id", "at", "kind", "text", "agent", "session_id"]);
     assert_eq!(table_columns(&conn, "card_sessions"), ["card_id", "agent", "session_id", "role", "at"]);
@@ -52,7 +52,7 @@ fn newer_schema_opens_read_only() {
     let dir = tempfile::tempdir().unwrap();
     let path = db_path(&dir);
     drop(Board::open(&path).unwrap());
-    Connection::open(&path).unwrap().execute("UPDATE meta SET value='2' WHERE key='schema_version'", []).unwrap();
+    Connection::open(&path).unwrap().execute("UPDATE meta SET value='3' WHERE key='schema_version'", []).unwrap();
 
     let (board, opened) = Board::open(&path).unwrap();
     assert_eq!(opened, Opened::Existing);
@@ -116,4 +116,37 @@ fn foreign_keys_are_enforced() {
     let (board, _) = Board::open(&db_path(&dir)).unwrap();
     let on: i64 = board.conn.query_row("PRAGMA foreign_keys", [], |r| r.get(0)).unwrap();
     assert_eq!(on, 1);
+}
+
+#[test]
+fn migrates_v1_to_v2() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = db_path(&dir);
+    {
+        let conn = Connection::open(&path).unwrap();
+        conn.execute_batch(crate::db::V1).unwrap();
+        conn.execute_batch(
+            "INSERT INTO projects (id, path, name, color, \"order\", created_at) VALUES (1, '/x/alpha', 'alpha', NULL, 1000, 1);
+             INSERT INTO projects (id, path, name, color, \"order\", created_at) VALUES (2, '/x/beta', '我的项目', NULL, 2000, 1);
+             INSERT INTO cards (id, project_id, parent_id, kind, title, status, notes, \"order\", created_at, updated_at)
+               VALUES (1, 1, NULL, 'change', 'a', 'done', '', 1000, 1, 1);
+             INSERT INTO events (card_id, at, kind, text) VALUES (1, 5, 'done', '');",
+        )
+        .unwrap();
+    }
+    let (board, opened) = Board::open(&path).unwrap();
+    assert_eq!(opened, Opened::Existing);
+    assert_eq!(board.access(), Access::ReadWrite);
+    let v: String = board.conn.query_row("SELECT value FROM meta WHERE key='schema_version'", [], |r| r.get(0)).unwrap();
+    assert_eq!(v, "2");
+    let snap = board.snapshot().unwrap();
+    assert_eq!(snap.projects[0].name_source, crate::NameSource::Dir);
+    assert_eq!(snap.projects[1].name_source, crate::NameSource::User);
+    assert_eq!(snap.projects[1].name, "我的项目");
+    let c = &snap.projects[0].loose[0];
+    assert_eq!((c.title.as_str(), c.unread, c.last_event_at), ("a", false, 5));
+    drop(board);
+    // A second open is a no-op.
+    let (board, _) = Board::open(&path).unwrap();
+    assert_eq!(board.snapshot().unwrap().projects[1].name_source, crate::NameSource::User);
 }

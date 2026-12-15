@@ -2,7 +2,7 @@ use crate::types::BoardError;
 use rusqlite::{Connection, ErrorCode, OpenFlags};
 use std::path::{Path, PathBuf};
 
-const SCHEMA_VERSION: i64 = 1;
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Access {
@@ -132,21 +132,26 @@ fn migrate(conn: &mut Connection) -> Result<Access, rusqlite::Error> {
     if version > SCHEMA_VERSION {
         return Ok(Access::ReadOnlyNewer);
     }
-    if version < 1 {
-        // Take the write lock first and re-check: another process may have created the schema since the read above.
+    if version < SCHEMA_VERSION {
+        // Take the write lock first and re-check: another process may have migrated since the read above.
         let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-        if stored_version(&tx)? > SCHEMA_VERSION {
+        let v = stored_version(&tx)?;
+        if v > SCHEMA_VERSION {
             return Ok(Access::ReadOnlyNewer);
         }
-        if stored_version(&tx)? < 1 {
+        if v < 1 {
             tx.execute_batch(V1)?;
+        }
+        if v < 2 {
+            tx.execute_batch(V2)?;
+            mark_renamed_projects(&tx)?;
         }
         tx.commit()?;
     }
     Ok(Access::ReadWrite)
 }
 
-const V1: &str = r#"
+pub(crate) const V1: &str = r#"
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE projects (
     id INTEGER PRIMARY KEY,
@@ -188,6 +193,28 @@ CREATE TABLE card_sessions (
 CREATE INDEX card_sessions_by_session ON card_sessions(agent, session_id);
 INSERT INTO meta(key, value) VALUES ('schema_version', '1');
 "#;
+
+const V2: &str = r#"
+ALTER TABLE projects ADD COLUMN name_source TEXT NOT NULL DEFAULT 'dir';
+ALTER TABLE cards ADD COLUMN unread INTEGER NOT NULL DEFAULT 0;
+UPDATE meta SET value = '2' WHERE key = 'schema_version';
+"#;
+
+/// Projects whose name differs from their directory's were renamed by the user under v1.
+fn mark_renamed_projects(tx: &rusqlite::Transaction) -> Result<(), rusqlite::Error> {
+    let rows: Vec<(i64, String, String)> = {
+        let mut stmt = tx.prepare("SELECT id, path, name FROM projects")?;
+        let rows = stmt.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?;
+        rows.collect::<Result<_, _>>()?
+    };
+    for (id, path, name) in rows {
+        let dir = Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.clone());
+        if name != dir {
+            tx.execute("UPDATE projects SET name_source = 'user' WHERE id = ?1", [id])?;
+        }
+    }
+    Ok(())
+}
 
 /// `<path>.bad-<YYYYmmdd-HHMMSS>` (local time); the WAL/SHM sidecars of a dead file are removed.
 fn move_aside(path: &Path) -> Result<PathBuf, BoardError> {

@@ -58,6 +58,37 @@ impl Kind {
     }
 }
 
+/// Where a project's display name came from, highest priority first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NameSource {
+    User,
+    Agent,
+    Readme,
+    Dir,
+}
+
+impl NameSource {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NameSource::User => "user",
+            NameSource::Agent => "agent",
+            NameSource::Readme => "readme",
+            NameSource::Dir => "dir",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<NameSource> {
+        Some(match s {
+            "user" => NameSource::User,
+            "agent" => NameSource::Agent,
+            "readme" => NameSource::Readme,
+            "dir" => NameSource::Dir,
+            _ => return None,
+        })
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SessionRef {
     pub agent: String,

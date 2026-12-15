@@ -192,7 +192,7 @@ mod tests {
         // All cards of the project done.
         git_init(&project);
         let (mut board, _) = Board::open(&db).unwrap();
-        board.apply(&Op::SetStatus { id: 1, status: gilvt_board::Status::Done, note: None }, None, 2).unwrap();
+        board.apply(&Op::SetStatus { id: 1, status: gilvt_board::Status::Done, note: None, by_user: false }, None, 2).unwrap();
         drop(board);
         let text = context_of(&context_output("claude", &payload("startup", &project), &cfg(false), &db, true).unwrap());
         assert!(text.contains("还没有未完成的事项"), "{text}");

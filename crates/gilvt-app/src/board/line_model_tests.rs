@@ -8,7 +8,7 @@ use super::line_model::{build, AgentDot};
 const ACCENTS: [Hsla; 2] = [Hsla { h: 0.6, s: 0.7, l: 0.5, a: 1.0 }, Hsla { h: 0.1, s: 0.7, l: 0.5, a: 1.0 }];
 
 fn card(id: i64, kind: Kind, status: Option<Status>) -> CardView {
-    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0 }
+    CardView { id, kind, title: format!("c{id}"), status, notes: String::new(), sessions: Vec::new(), updated_at: 0, unread: false, last_event_at: 0 }
 }
 
 fn change(id: i64, status: Status) -> CardView {
@@ -20,7 +20,7 @@ fn task(id: i64, changes: Vec<CardView>) -> TaskView {
 }
 
 fn project(id: i64, tasks: Vec<TaskView>, loose: Vec<CardView>) -> ProjectView {
-    ProjectView { id, name: format!("p{id}"), path: PathBuf::from(format!("/p{id}")), color: None, missing: false, tasks, loose }
+    ProjectView { id, name: format!("p{id}"), path: PathBuf::from(format!("/p{id}")), name_source: gilvt_board::NameSource::Dir, color: None, missing: false, tasks, loose }
 }
 
 fn none(_: &SessionRef) -> Option<AgentDot> {

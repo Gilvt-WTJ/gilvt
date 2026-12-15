@@ -316,5 +316,14 @@ pub fn applied_text(board: &Board, op: &Op, applied: &Applied) -> String {
         Op::DeleteProject { .. } => format!("已从看板移除项目「{}」", applied.label.as_deref().unwrap_or_default()),
         Op::Link { .. } => format!("已关联 #{first} {}", title(first)),
         Op::RenameProject { name, .. } => format!("项目已改名为 {}", name.trim()),
+        Op::NameProject { name, .. } => {
+            let current = applied.label.as_deref().unwrap_or_default();
+            if crate::project::clip_name(name).as_deref() == Some(current) {
+                format!("项目已命名为「{current}」")
+            } else {
+                format!("项目名由用户设定为「{current}」，未更改")
+            }
+        }
+        Op::MarkRead { .. } | Op::MarkAllRead { .. } => format!("已标为已读 {} 项", applied.ids.len()),
     }
 }

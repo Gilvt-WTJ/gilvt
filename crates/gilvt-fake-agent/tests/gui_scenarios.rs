@@ -364,7 +364,7 @@ fn stub_gilvt(dir: &Path, project: &Path) -> (std::path::PathBuf, std::path::Pat
     let titles = ["Data model", "CLI", "UI"].map(String::from).to_vec();
     let first = board.apply(&Op::AddMany { project_dir, parent: Some(task), titles }, None, 2).unwrap().ids[0];
     dump(&board, 2);
-    board.apply(&Op::SetStatus { id: first, status: Status::Doing, note: None }, None, 3).unwrap();
+    board.apply(&Op::SetStatus { id: first, status: Status::Doing, note: None, by_user: false }, None, 3).unwrap();
     dump(&board, 3);
     let (bin, log) = (dir.join("gilvt-stub"), dir.join("calls.log"));
     let script = format!(

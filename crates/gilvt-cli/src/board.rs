@@ -40,6 +40,7 @@ pub const HELP: &str = "\
   rm <id> [--all]                          删除（任务下的 change 变为未分组；--all 连同任务下的 change 一起删）
   rm-project <目录>                        把项目及其全部卡片从看板移除
   link <id>                                把当前会话关联到这张卡片
+  name <名字>                              给当前目录的项目起名（1–40 字符；用户改过的名字不会被覆盖）
 把下面这段加到 CLAUDE.md / AGENTS.md，Agent 就会用看板记录进展：
 拆分多步任务时，用 `gilvt board add --task \"<任务>\"` 建任务，再用 `gilvt board add --under <任务id> -`（标准输入一行一个）记下每个 change。
 开始某个 change 前运行 `gilvt board start <id>`，做完运行 `gilvt board done <id> --note \"<结论>\"`。
@@ -126,7 +127,7 @@ pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Resul
         if !extra.is_empty() {
             return Err(format!("多余的参数：{}", extra.join(" ")));
         }
-        Ok(Cmd::Write(Op::SetStatus { id, status, note: f.value("--note").map(str::to_string) }))
+        Ok(Cmd::Write(Op::SetStatus { id, status, note: f.value("--note").map(str::to_string), by_user: false }))
     };
     match name.as_str() {
         "--help" | "-h" | "help" => Ok(Cmd::Help),
@@ -218,6 +219,13 @@ pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Resul
                 [] => Err("rm-project 需要项目目录".into()),
                 [_, extra @ ..] => Err(format!("多余的参数：{}", extra.join(" "))),
             }
+        }
+        "name" => {
+            let f = Flags::new(rest, &[], &[])?;
+            if f.positional.is_empty() {
+                return Err("name 需要项目名".into());
+            }
+            Ok(Cmd::Write(Op::NameProject { project_dir: project_dir.to_path_buf(), name: f.positional.join(" ") }))
         }
         "link" => {
             let f = Flags::new(rest, &[], &[])?;
