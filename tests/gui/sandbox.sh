@@ -414,20 +414,6 @@ verify_pane_paths() {
   # and `drive.sh type` and the checks below all go to the focused one.
   local dir="$1" bin="$2" home="$3" drive="$here/drive.sh" state out pane='windows[0].tabs[*].panes[?focused==true]'
   export GILVT_GUI_SESSION="$dir"
-  # A restored layout can bring back a non-terminal tab (the project board) as the active one: its pane has
-  # no shell. Switch to the first tab that has a shell (⌘<n>, background keys) so the checks type into a shell.
-  local tabs idx
-  "$drive" wait 'windows[0].tabs[*].panes[?foreground=="shell"] exists' timeout=15s >/dev/null 2>&1 || true
-  if tabs="$("$drive" state 'windows[0].tabs' 2>/dev/null)" && idx="$(printf '%s' "$tabs" | python3 -c '
-import json, sys
-tabs = json.load(sys.stdin)
-if not any(p.get("focused") and p.get("foreground") == "shell" for t in tabs if t.get("active") for p in t.get("panes", [])):
-    for i, t in enumerate(tabs[:9]):
-        if any(p.get("foreground") == "shell" for p in t.get("panes", [])):
-            print(i + 1); break
-' 2>/dev/null)" && [ -n "$idx" ]; then
-    "$drive" key "cmd+$idx" >/dev/null || true
-  fi
   if ! "$drive" wait "$pane.foreground == \"shell\" && $pane.screen_tail[*] contains \"sandbox\$\"" timeout=15s; then
     say "the first pane never showed the sandbox prompt"
     return 1
