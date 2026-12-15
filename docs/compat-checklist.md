@@ -697,7 +697,7 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK3 | 点 AK1 里的 doing 站 | 详情 `live[0]` 是这个 pane 的会话（`session_id` 与左栏行相同） | [AK3](../tests/gui/cases/AK/AK3.md) |
 | AK4 | CLI 连不上 app（`env -u GILVT_SOCKET`）时 `add`，再重启 app | CLI 直接写 `board.db`；重启后看板上有这张卡 | [AK4](../tests/gui/cases/AK/AK4.md) |
 | AK5 | 两个 pane 同时循环 `gilvt board note` 各 50 次 | 一条都不丢：同一张卡经过 100 条备注 | [AK5](../tests/gui/cases/AK/AK5.md) |
-| AK6 | `board.db` 写成垃圾后重启 | 提示「看板数据损坏，已移到 board.db.corrupt-N…」，原文件改名，空看板 | [AK6](../tests/gui/cases/AK/AK6.md) |
+| AK6 | `board.db` 写成垃圾后重启 | 提示「看板数据损坏，已移到 board.db.bad-<时间>…」，原文件改名，空看板 | [AK6](../tests/gui/cases/AK/AK6.md) |
 | AK7 | `schema_version` 改成 2 后重启 | 看板只读并提示「看板由更新版本的 gilvt 写入」；CLI 写入报错退出 1 | [AK7](../tests/gui/cases/AK/AK7.md) |
 | AK8 | git 仓库与它的 worktree 里各 `add` 一张卡 | 归为同一个项目；左栏两处的项目分组进度相同 | [AK8](../tests/gui/cases/AK/AK8.md) |
 | AK9 | 非 git 目录里 `add` | 新项目以目录名出现 | [AK9](../tests/gui/cases/AK/AK9.md) |
