@@ -45,11 +45,11 @@ pub fn context_output(agent: &str, payload: &Value, cfg: &HookConfig, board_path
             let naming = on_board
                 .filter(|p| matches!(p.name_source, gilvt_board::NameSource::Readme | gilvt_board::NameSource::Dir))
                 .map(|p| gilvt_board::naming_hint(&p.name));
-            if let Some(p) = on_board {
-                let cards = p.tasks.iter().flat_map(|t| t.changes.iter()).chain(p.loose.iter());
-                seen = cards.filter(|c| c.status == Some(gilvt_board::Status::Doing)).map(|c| c.id).collect();
-            }
-            match gilvt_board::summary(&snap, &project, MAX_LINES) {
+            let summary = gilvt_board::summary_with_seen(&snap, &project, MAX_LINES).map(|(text, full)| {
+                seen = full;
+                text
+            });
+            match summary {
                 Some(summary) => match naming {
                     Some(n) => format!("{summary}\n{n}"),
                     None => summary,
@@ -65,7 +65,7 @@ pub fn context_output(agent: &str, payload: &Value, cfg: &HookConfig, board_path
         Ok(None) if is_git => off_board(),
         Ok(None) => return None,
     };
-    // The summary carries the doing cards' notes: this session has seen them.
+    // The doing cards whose notes the summary showed in full: this session has seen them.
     if let (false, Some(session)) = (seen.is_empty(), session_of(payload)) {
         mark_seen(board_path, agent, session, &seen);
     }
@@ -426,5 +426,17 @@ mod tests {
         let text = context_of(&context_output("claude", &p, &cfg(false), &db, true).unwrap());
         assert!(text.contains("#1 card 0\n      第一行\n      第二行"), "{text}");
         assert_eq!(prompt_output("claude", &prompt("s"), &cfg(false), &db, true), None);
+    }
+
+    #[test]
+    fn session_start_leaves_clipped_notes_unseen() {
+        let (_d, project, db) = fixture(1);
+        started(&db, "claude", "s", "1\n2\n3\n4\n5\n6");
+        let p = json!({"session_id": "s", "source": "startup", "cwd": project});
+        let text = context_of(&context_output("claude", &p, &cfg(false), &db, true).unwrap());
+        assert!(text.contains("      5") && !text.contains("      6"), "{text}");
+        // Six lines, five shown: the next prompt still delivers the whole note.
+        let out = prompt_output("claude", &prompt("s"), &cfg(false), &db, true).unwrap();
+        assert!(context_of(&out).contains("  6"), "{out}");
     }
 }

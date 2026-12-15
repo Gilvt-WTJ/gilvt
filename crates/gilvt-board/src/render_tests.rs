@@ -1,5 +1,5 @@
 use crate::ops_tests::{add_change, add_task, new_board, proj};
-use crate::{applied_text, export_markdown, list_json, list_text, show_text, summary, Op, SessionRef, Status};
+use crate::{applied_text, export_markdown, list_json, list_text, show_text, summary, summary_with_seen, Op, SessionRef, Status};
 
 fn set(b: &mut crate::Board, id: i64, status: Status) {
     b.apply(&Op::SetStatus { id, status, note: None, by_user: false }, None, 10).unwrap();
@@ -181,4 +181,44 @@ fn summary_has_doing_notes() {
     let want = format!("  进行中  #{doing} 进行中的站\n      第一行\n      {}…\n      三\n      四\n      五\n  待做    #{todo}", "长".repeat(119));
     assert!(s.contains(&want), "{s}");
     assert!(!s.contains("六") && !s.contains("不显示"), "{s}");
+}
+
+#[test]
+fn summary_notes_share_budget_and_report_full_ones() {
+    let (_d, mut b) = new_board();
+    let a = add_change(&mut b, None, "甲");
+    let c = add_change(&mut b, None, "乙");
+    let short = add_change(&mut b, None, "丙");
+    for id in [a, c, short] {
+        set(&mut b, id, Status::Doing);
+    }
+    let block = vec!["字".repeat(100); 5].join("\n");
+    b.apply(&Op::SetNotes { id: a, text: block.clone() }, None, 11).unwrap();
+    b.apply(&Op::SetNotes { id: c, text: block }, None, 11).unwrap();
+    b.apply(&Op::SetNotes { id: short, text: "短".into() }, None, 11).unwrap();
+    let (s, full) = summary_with_seen(&b.snapshot().unwrap(), &proj(), 30).unwrap();
+    let note_chars: usize = s.lines().filter(|l| l.starts_with("      ")).map(|l| l.trim_start().trim_end_matches('…').chars().count()).sum();
+    assert!(note_chars <= 600, "{note_chars}: {s}");
+    // The first card fits (500), the second is cut at 100, the third gets nothing.
+    assert_eq!(full, vec![a], "{s}");
+}
+
+#[test]
+fn summary_notes_count_toward_line_cap() {
+    let (_d, mut b) = new_board();
+    let doing = add_change(&mut b, None, "进行中");
+    set(&mut b, doing, Status::Doing);
+    b.apply(&Op::SetNotes { id: doing, text: "1\n2\n3\n4\n5".into() }, None, 11).unwrap();
+    for i in 0..20 {
+        add_change(&mut b, None, &format!("待做 {i}"));
+    }
+    let (s, full) = summary_with_seen(&b.snapshot().unwrap(), &proj(), 15).unwrap();
+    let body = s.lines().take_while(|l| !l.starts_with("开始一个")).count();
+    assert_eq!(body, 15, "{s}");
+    assert!(s.contains("      5\n") && s.contains("… 另有"), "{s}");
+    assert_eq!(full, vec![doing]);
+    // A cap too small for all notes: shown partly, not counted as seen.
+    let (s, full) = summary_with_seen(&b.snapshot().unwrap(), &proj(), 5).unwrap();
+    assert_eq!(s.lines().take_while(|l| !l.starts_with("开始一个")).count(), 5, "{s}");
+    assert!(full.is_empty(), "{s}");
 }

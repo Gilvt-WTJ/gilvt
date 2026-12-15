@@ -45,6 +45,8 @@
 
 不自动打断 Agent；不推送备注以外的字段（标题、状态变化）。
 
+暂缓：`gilvt board show <id>` 还不记已见（命令行不知道调用它的会话），留待以后。
+
 ## 验收
 
 - DebugState 只增：`detail.notes_pending`（布尔：有活会话未看到当前备注）、`detail.buttons.tell_agent`（rect 或 null）。

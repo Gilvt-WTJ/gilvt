@@ -204,6 +204,12 @@ pub fn naming_hint(current: &str) -> String {
 /// The SessionStart reminder: doing items first, then todo, `max_lines` lines in all (header and an overflow
 /// line included) followed by the usage hints. `None` when the project is off the board or has nothing open.
 pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<String> {
+    summary_with_seen(snap, project, max_lines).map(|(text, _)| text)
+}
+
+/// [`summary`], plus the cards it showed whose notes appear in full (not clipped, not left out): the ones a
+/// session can be counted as having seen.
+pub fn summary_with_seen(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<(String, Vec<CardId>)> {
     let p = snap.projects.iter().find(|p| p.path == project)?;
     let mut items: Vec<(&CardView, Option<&TaskView>)> = Vec::new();
     for t in p.tasks.iter().filter(|t| !matches!(task_status(t), Status::Done | Status::Dropped)) {
@@ -216,21 +222,53 @@ pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<Stri
     items.sort_by_key(|(c, _)| c.status != Some(Status::Doing));
     let mut lines = vec![format!("[gilvt 项目看板 · {}]", p.name)];
     let room = max_lines.saturating_sub(1);
-    let shown = if items.len() <= room { items.len() } else { room.saturating_sub(1) };
-    for (c, t) in &items[..shown] {
+    let mut used = 0;
+    let mut shown = 0;
+    let mut budget = SUMMARY_NOTES_BUDGET;
+    let mut full: Vec<CardId> = Vec::new();
+    for (i, (c, t)) in items.iter().enumerate() {
+        // Keep a line for the overflow notice while more items follow.
+        let reserve = usize::from(i + 1 < items.len());
+        if used + 1 + reserve > room {
+            break;
+        }
         let under = t.map(|t| format!("（#{} {}）", t.card.id, t.card.title)).unwrap_or_default();
         lines.push(format!("  {}#{} {}{under}", label(c.status.unwrap_or(Status::Todo)), c.id, c.title));
-        if c.status == Some(Status::Doing) {
-            let notes = c.notes.lines().map(str::trim_end).filter(|l| !l.trim().is_empty());
-            lines.extend(notes.take(SUMMARY_NOTE_LINES).map(|l| format!("      {}", clip_chars(l, SUMMARY_NOTE_WIDTH))));
+        used += 1;
+        shown += 1;
+        if c.status != Some(Status::Doing) {
+            continue;
+        }
+        // Notes share one character budget and the line cap; whatever is cut stays unseen.
+        let notes: Vec<&str> = c.notes.lines().map(str::trim_end).filter(|l| !l.trim().is_empty()).collect();
+        let mut complete = notes.len() <= SUMMARY_NOTE_LINES;
+        for l in notes.iter().take(SUMMARY_NOTE_LINES) {
+            let n = l.chars().count();
+            if used + 1 + reserve > room || budget == 0 {
+                complete = false;
+                break;
+            }
+            let take = n.min(SUMMARY_NOTE_WIDTH).min(budget);
+            if take < n {
+                complete = false;
+            }
+            lines.push(format!("      {}", clip_chars(l, take)));
+            used += 1;
+            budget -= take;
+        }
+        if complete {
+            full.push(c.id);
         }
     }
     if shown < items.len() {
         lines.push(format!("… 另有 {} 项，运行 gilvt board list 查看", items.len() - shown));
     }
     lines.extend(HINTS.iter().map(|h| h.to_string()));
-    Some(lines.join("\n"))
+    Some((lines.join("\n"), full))
 }
+
+/// Characters of notes in one SessionStart summary, all cards together (same as the injection cap).
+const SUMMARY_NOTES_BUDGET: usize = NOTES_UPDATE_MAX_CHARS;
 
 /// Notes shown under a doing card in the SessionStart summary: at most this many lines, each cut to this many
 /// characters.

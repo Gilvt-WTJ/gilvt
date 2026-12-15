@@ -12,7 +12,7 @@ pub use db::{default_path, Access, Board, Opened};
 pub use ops::{Applied, Op};
 pub use project::{project_of, readme_name, resolve_project_dir};
 pub use query::{task_status, CardDetail, CardView, EventView, LinkView, NoteUpdate, ProjectRef, ProjectView, Snapshot, TaskView};
-pub use render::{applied_text, export_markdown, list_json, list_text, naming_hint, notes_update_text, onboarding_hint, show_text, summary, NOTES_UPDATE_MAX_CHARS};
+pub use render::{applied_text, export_markdown, list_json, list_text, naming_hint, notes_update_text, onboarding_hint, show_text, summary, summary_with_seen, NOTES_UPDATE_MAX_CHARS};
 pub use types::{BoardError, CardId, Kind, NameSource, ProjectId, SessionRef, Status};
 
 #[cfg(test)]
