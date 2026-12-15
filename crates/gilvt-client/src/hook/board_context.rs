@@ -24,13 +24,24 @@ pub fn context_output(agent: &str, payload: &Value, cfg: &HookConfig, board_path
         return None;
     }
     let cwd = payload.get("cwd").and_then(Value::as_str).filter(|c| !c.is_empty())?;
-    let board = gilvt_board::Board::open_existing_read_only(board_path).ok()??;
-    if board.access() == gilvt_board::Access::ReadOnlyNewer {
-        return None;
-    }
-    let project = gilvt_board::resolve_project_dir(Path::new(cwd));
-    let summary = gilvt_board::summary(&board.snapshot().ok()?, &project, MAX_LINES)?;
-    serde_json::to_string(&json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": summary}})).ok()
+    let (project, is_git) = gilvt_board::project_of(Path::new(cwd));
+    let text = match gilvt_board::Board::open_existing_read_only(board_path) {
+        // A broken database: stay silent.
+        Err(_) => return None,
+        Ok(Some(board)) => {
+            if board.access() == gilvt_board::Access::ReadOnlyNewer {
+                return None;
+            }
+            match gilvt_board::summary(&board.snapshot().ok()?, &project, MAX_LINES) {
+                Some(summary) => summary,
+                None if is_git => gilvt_board::onboarding_hint(&project),
+                None => return None,
+            }
+        }
+        Ok(None) if is_git => gilvt_board::onboarding_hint(&project),
+        Ok(None) => return None,
+    };
+    serde_json::to_string(&json!({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": text}})).ok()
 }
 
 /// `[board] inject_context` of the user's `config.toml`; true when unset or unreadable.
@@ -133,6 +144,91 @@ mod tests {
         let p = payload("startup", &project);
         assert!(context_output("claude", &p, &cfg(false), &db, true).is_some());
         // Best of 5, so a busy machine (parallel test runs) does not make it flaky; debug builds get a looser bound.
+        let took = (0..5)
+            .map(|_| {
+                let t = std::time::Instant::now();
+                assert!(context_output("claude", &p, &cfg(false), &db, true).is_some());
+                t.elapsed()
+            })
+            .min()
+            .unwrap();
+        let bound = std::time::Duration::from_millis(if cfg!(debug_assertions) { 250 } else { 50 });
+        assert!(took < bound, "{took:?}");
+    }
+
+    fn git_init(dir: &Path) {
+        let ok = std::process::Command::new("git").arg("-C").arg(dir).args(["init", "-q"]).status().unwrap().success();
+        assert!(ok);
+    }
+
+    fn context_of(out: &str) -> String {
+        let v: Value = serde_json::from_str(out).unwrap();
+        v["hookSpecificOutput"]["additionalContext"].as_str().unwrap().to_string()
+    }
+
+    #[test]
+    fn hint_in_git_repo_without_db() {
+        let d = tempfile::tempdir().unwrap();
+        let repo = d.path().join("myrepo");
+        std::fs::create_dir(&repo).unwrap();
+        git_init(&repo);
+        let db = d.path().join("none/board.db");
+        let out = context_output("claude", &payload("startup", &repo), &cfg(false), &db, true).unwrap();
+        assert!(!out.contains('\n'), "one line");
+        let text = context_of(&out);
+        assert!(text.starts_with("[gilvt 项目看板 · myrepo] 这个项目在看板上还没有未完成的事项。"), "{text}");
+        assert!(text.contains("gilvt board add --task"));
+        assert!(!db.exists() && !db.parent().unwrap().exists());
+    }
+
+    #[test]
+    fn hint_when_project_off_board_or_all_done() {
+        let (d, project, db) = fixture(1);
+        let other = d.path().join("other");
+        std::fs::create_dir(&other).unwrap();
+        git_init(&other);
+        let text = context_of(&context_output("claude", &payload("startup", &other), &cfg(false), &db, true).unwrap());
+        assert!(text.contains("还没有未完成的事项"), "{text}");
+        // All cards of the project done.
+        git_init(&project);
+        let (mut board, _) = Board::open(&db).unwrap();
+        board.apply(&Op::SetStatus { id: 1, status: gilvt_board::Status::Done, note: None }, None, 2).unwrap();
+        drop(board);
+        let text = context_of(&context_output("claude", &payload("startup", &project), &cfg(false), &db, true).unwrap());
+        assert!(text.contains("还没有未完成的事项"), "{text}");
+    }
+
+    #[test]
+    fn summary_not_hint_when_open_cards() {
+        let (_d, project, db) = fixture(2);
+        git_init(&project);
+        let text = context_of(&context_output("claude", &payload("startup", &project), &cfg(false), &db, true).unwrap());
+        assert!(text.starts_with("[gilvt 项目看板 · "), "{text}");
+        assert!(!text.contains("还没有未完成的事项"), "{text}");
+    }
+
+    #[test]
+    fn no_hint_outside_git() {
+        let (d, project, db) = fixture(0);
+        assert_eq!(context_output("claude", &payload("startup", &project), &cfg(false), &db, true), None);
+        assert_eq!(context_output("claude", &payload("startup", &project), &cfg(false), &d.path().join("none/board.db"), true), None);
+    }
+
+    #[test]
+    fn garbage_db_is_silent_even_in_git() {
+        let d = tempfile::tempdir().unwrap();
+        git_init(d.path());
+        let junk = d.path().join("junk.db");
+        std::fs::write(&junk, b"not sqlite at all").unwrap();
+        assert_eq!(context_output("claude", &payload("startup", d.path()), &cfg(false), &junk, true), None);
+    }
+
+    #[test]
+    fn hint_is_fast() {
+        let d = tempfile::tempdir().unwrap();
+        git_init(d.path());
+        let db = d.path().join("none/board.db");
+        let p = payload("startup", d.path());
         let took = (0..5)
             .map(|_| {
                 let t = std::time::Instant::now();

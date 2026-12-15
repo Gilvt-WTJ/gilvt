@@ -185,6 +185,16 @@ const HINTS: [&str; 3] = [
     "新拆出的 change 用 `gilvt board add --under <任务id>`。",
 ];
 
+/// The SessionStart usage hint for a project with nothing open on the board.
+pub fn onboarding_hint(project: &Path) -> String {
+    let name = project.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| project.display().to_string());
+    format!(
+        "[gilvt 项目看板 · {name}] 这个项目在看板上还没有未完成的事项。\n\
+         拆分多步任务时，用 `gilvt board add --task \"<任务>\"` 建任务，再用 `gilvt board add --under <任务id> -`（标准输入一行一个）记下每个 change；\n\
+         开始前 `gilvt board start <id>`，做完 `gilvt board done <id> --note \"结论\"`。单步的小改动不用记。"
+    )
+}
+
 /// The SessionStart reminder: doing items first, then todo, `max_lines` lines in all (header and an overflow
 /// line included) followed by the usage hints. `None` when the project is off the board or has nothing open.
 pub fn summary(snap: &Snapshot, project: &Path, max_lines: usize) -> Option<String> {
