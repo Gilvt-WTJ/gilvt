@@ -303,6 +303,8 @@ pub struct BoardDebug {
     pub unread: usize,
     /// 「全部标为已读」; null while nothing is unread.
     pub rect_mark_all_read: Option<Rect4>,
+    /// Task-card columns the page is laid out in (1 / 2 / 3, from the page width of the last frame).
+    pub columns: usize,
 }
 
 /// `windows[].board.doing[]`.

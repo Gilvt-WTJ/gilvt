@@ -353,7 +353,7 @@ impl Workspace {
             let items = crate::board::view::menu_entries(m, snapshot).into_iter().map(|(i, label)| ds::BoardMenuItemDebug { id: i, label, rect: rect(RectId::BoardMenuItem(i)) }).collect();
             ds::BoardMenuDebug { kind, id, items }
         });
-        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing, unread, rect_mark_all_read: if unread > 0 { rect(RectId::BoardMarkAllRead) } else { None } })
+        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing, unread, rect_mark_all_read: if unread > 0 { rect(RectId::BoardMarkAllRead) } else { None }, columns: crate::board::v2_model::columns((b.map_width.get() - 24.).max(0.)) })
     }
 
     /// The editor panes of every tab, in tab then layout order.

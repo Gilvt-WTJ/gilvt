@@ -692,7 +692,7 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 
 | # | 操作 | 期望 | 用例 |
 |---|------|------|------|
-| AK1 | `claude @scenario:board-split`，再在同一 pane `claude "继续看板 #<CLI>"` | 线路图里「Board demo」三站依次 done / doing / todo，doing 站带 claude 圆点；`board_store.cards` 正确 | [AK1](../tests/gui/cases/AK/AK1.md) |
+| AK1 | `claude @scenario:board-split`，再在同一 pane `claude "继续看板 #<CLI>"` | 看板任务卡片「Board demo」里三站依次 done / doing / todo，doing 站带 claude 圆点；`board_store.cards` 正确 | [AK1](../tests/gui/cases/AK/AK1.md) |
 | AK2 | 在 pane 里运行 `gilvt board` 的 list / show / next / export，以及 `show` 不存在的 id | 各子命令输出正确；错误 id 打印「#… 不存在」并退出 1 | [AK2](../tests/gui/cases/AK/AK2.md) |
 | AK3 | 点 AK1 里的 doing 站 | 详情 `live[0]` 是这个 pane 的会话（`session_id` 与左栏行相同） | [AK3](../tests/gui/cases/AK/AK3.md) |
 | AK4 | CLI 连不上 app（`env -u GILVT_SOCKET`）时 `add`，再重启 app | CLI 直接写 `board.db`；重启后看板上有这张卡 | [AK4](../tests/gui/cases/AK/AK4.md) |
@@ -702,9 +702,9 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK8 | git 仓库与它的 worktree 里各 `add` 一张卡 | 归为同一个项目；左栏两处的项目分组进度相同 | [AK8](../tests/gui/cases/AK/AK8.md) |
 | AK9 | 非 git 目录里 `add` | 新项目以目录名出现 | [AK9](../tests/gui/cases/AK/AK9.md) |
 | AK10 | 有未完成卡片的项目里启动 Agent；`[board] inject_context = false` 时再启动 | SessionStart 注入当前项目的看板摘要（`[gilvt 项目看板 · <项目>]`）；关掉后没有 | [AK10](../tests/gui/cases/AK/AK10.md) |
-| AK11 | 看板顶部筛选项、未分组、已放弃 | 按项目筛选；未分组是灰线；已放弃默认隐藏，「显示已放弃」后出现 | [AK11](../tests/gui/cases/AK/AK11.md) |
+| AK11 | 看板顶部筛选项、未分组、已放弃 | 按项目筛选；未分组是灰色卡片；已放弃默认隐藏，「显示已放弃」后出现 | [AK11](../tests/gui/cases/AK/AK11.md) |
 | AK12 | 拖动站点换顺序、拖到另一条线 | 顺序与所属任务随之改变（DebugState 断言） | [AK12](../tests/gui/cases/AK/AK12.md) 手动（拖放需要人用鼠标拖：Peekaboo 合成拖动未在 gpui 拖放上验证） |
-| AK13 | 点 done / doing / todo 三种站 | done：结论、用时、「重新打开」「打开会话回看」；doing：会话卡片（等你时描边）；todo：「新建 Agent 开始做」「标为进行中」，标出是否下一个 | [AK13](../tests/gui/cases/AK/AK13.md) |
+| AK13 | 点 done / doing / todo 三种站 | （已完成站先展开）done：结论、用时、「重新打开」「打开会话回看」；doing：会话卡片（等你时描边）；todo：「新建 Agent 开始做」「标为进行中」，标出是否下一个 | [AK13](../tests/gui/cases/AK/AK13.md) |
 | AK14 | doing 站详情里点「跳到 pane」「过程检查器」 | 回到那个 pane；检查器「过程」跟随该会话 | [AK14](../tests/gui/cases/AK/AK14.md) |
 | AK15 | todo 站点「新建 Agent 开始做」 | 项目目录新标签启动 Agent，命令带「继续看板 #…」提示；Agent `start` 后站变 doing | [AK15](../tests/gui/cases/AK/AK15.md) |
 | AK16 | 左栏项目分组标题的「看板 N/M」，点击 | 显示该项目进度；点击打开看板并筛到该项目 | [AK16](../tests/gui/cases/AK/AK16.md) |
@@ -716,11 +716,17 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK22 | git 仓库里看板没有未完成事项，启动 fake claude；再在非 git 目录启动 | git 仓库里 SessionStart 注入以「[gilvt 项目看板 · <项目>] 这个项目在看板上还没有未完成的事项。」开头的用法提示；非 git 目录没有注入 | [AK22](../tests/gui/cases/AK/AK22.md) |
 | AK23 | 看板上点「＋ 添加项目」，目录预填当前仓库，输入任务标题 ⏎ | 表单关闭，筛选为该项目，新任务线出现并被选中；`gilvt board list` 可见；「选择文件夹…」是系统对话框，在用例 judge 里手动确认 | [AK23](../tests/gui/cases/AK/AK23.md) |
 | AK24 | 添加项目时目录不存在，⏎ | 表单保持打开并显示红字；看板与 `gilvt board list` 都没有新项目；Esc 取消什么都不写 | [AK24](../tests/gui/cases/AK/AK24.md) |
-| AK25 | 一条任务线上待做 / 进行中 / 完成 / 放弃四站，加一个长标题站 | 每站 `color_role` 等于 `status`（完成绿、进行中强调色、其余灰）；长标题站宽不变（记录的站外框 164），两行后省略 | [AK25](../tests/gui/cases/AK/AK25.md) |
+| AK25 | 一张任务卡片里待做 / 进行中 / 完成 / 放弃四站，加一个长中文标题站 | 每站 `color_role` 等于 `status`（完成绿、进行中强调色、其余灰）；长标题站在卡片内完整换行，不比卡片宽 | [AK25](../tests/gui/cases/AK/AK25.md) |
 | AK26 | 指针停在站上点 × → 删除 → 撤销；再删一次等 6 秒 | 撤销后站回来且 `gilvt board list` 可见；第二次 5 秒后写库，list 中消失 | [AK26](../tests/gui/cases/AK/AK26.md) |
-| AK27 | 任务名上的「删除」：「只删任务」与「连同 N 个站一起删除」 | 前者站移到未分组线；后者任务与站都消失；写库后 `gilvt board list` 一致 | [AK27](../tests/gui/cases/AK/AK27.md) |
+| AK27 | 任务名上的「删除」：「只删任务」与「连同 N 个站一起删除」 | 前者站移到未分组卡片；后者任务与站都消失；写库后 `gilvt board list` 一致 | [AK27](../tests/gui/cases/AK/AK27.md) |
 | AK28 | 项目标题右键「从看板移除…」→ 移除 | 项目从 `projects` 和筛选项里消失，`filter == null`；5 秒后写库，`gilvt board list` 没有它 | [AK28](../tests/gui/cases/AK/AK28.md) |
-| AK29 | 站详情头部的删除按钮 → 删除 | 详情关闭（`detail == null`），站从线上消失 | [AK29](../tests/gui/cases/AK/AK29.md) |
+| AK29 | 站详情头部的删除按钮 → 删除 | 详情关闭（`detail == null`），站从任务卡片上消失 | [AK29](../tests/gui/cases/AK/AK29.md) |
+| AK30 | ak30 开始一站；在终端标签点左栏「项目看板」入口 | 入口显示「进行中 N」（`board_entry.doing` 不为 0）；点击打开看板，入口高亮 | [AK30](../tests/gui/cases/AK/AK30.md) |
+| AK31 | 两个项目各开始一站，看「全部项目」的「正在进行」 | 两张卡，各带项目、任务与站标题；点卡片选中该站，详情为 doing | [AK31](../tests/gui/cases/AK/AK31.md) |
+| AK32 | 任务两站完成一站待做；另一个任务全部完成 | 已完成站默认收起，「✓ 已完成 2 站」展开 / 收起；全部完成的任务在「已完成的任务」折叠组里，展开后列出 | [AK32](../tests/gui/cases/AK/AK32.md) |
+| AK33 | 先全部标为已读；CLI `done` 一站；未读筛选里点它；再 `done` 一站，未读筛选下「全部标为已读」 | 左栏入口与筛选项显示 1、站带未读点；选中后清零；全部标为已读后清零且筛选回到「全部项目」 | [AK33](../tests/gui/cases/AK/AK33.md) |
+| AK34 | README 第一行 `# Demo Project` 的目录里 `add`；`gilvt board name`；看板上改名后再 `name` | 项目名「Demo Project」（`readme`）→「Agent Name」（`agent`）→ 用户改名（`user`），之后 `name` 不生效 | [AK34](../tests/gui/cases/AK/AK34.md) |
+| AK35 | 很长的中文任务 / 站标题，选中一站让页面变窄 | 任务卡片单列（`columns == 1`），每张卡都画出，标题完整换行，不崩溃 | [AK35](../tests/gui/cases/AK/AK35.md) |
 
 ## 已知限制（M1）
 

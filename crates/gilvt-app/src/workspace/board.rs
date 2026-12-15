@@ -169,6 +169,11 @@ impl Workspace {
             return;
         }
         self.board_apply(pane, Op::MarkAllRead { project: None }, cx);
+        if let Some(ui) = self.board_ui_mut(pane) {
+            if ui.error.is_none() {
+                ui.after_mark_all_read();
+            }
+        }
     }
 
     /// Whether the board takes edits; a board written by a newer gilvt is read-only (says so instead).

@@ -261,6 +261,13 @@ pub struct BoardUi {
 }
 
 impl BoardUi {
+    /// After 「全部标为已读」 nothing is unread, so the 新完成（未读） filter would show an empty page: fall back to 全部.
+    pub fn after_mark_all_read(&mut self) {
+        if self.filter == v2_model::Filter::Unread {
+            self.filter = v2_model::Filter::All;
+        }
+    }
+
     /// The part saved with the layout.
     pub fn snap(&self) -> crate::persist::snapshot::BoardUiSnap {
         let mut expanded_done: Vec<_> = self.expanded_done.iter().copied().collect();
@@ -447,6 +454,17 @@ mod tests {
         let mut restored = BoardUi { filter: Filter::Unread, ..BoardUi::default() };
         restored.restore(&old);
         assert_eq!(restored.filter, Filter::All);
+    }
+
+    #[test]
+    fn mark_all_read_leaves_the_unread_filter() {
+        use v2_model::Filter;
+        let mut ui = BoardUi { filter: Filter::Unread, ..BoardUi::default() };
+        ui.after_mark_all_read();
+        assert_eq!(ui.filter, Filter::All);
+        let mut ui = BoardUi { filter: Filter::Project(3), ..BoardUi::default() };
+        ui.after_mark_all_read();
+        assert_eq!(ui.filter, Filter::Project(3), "a project filter stays");
     }
 
     #[test]

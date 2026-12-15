@@ -1059,6 +1059,7 @@ fn board_debug() -> BoardDebug {
         doing: vec![BoardDoingDebug { station: 5, project: "/p/gilvt".into(), task: Some(3), title: "写测试".into(), rect: r(21.0), rect_jump: None }],
         unread: 1,
         rect_mark_all_read: r(22.0),
+        columns: 2,
     }
 }
 
