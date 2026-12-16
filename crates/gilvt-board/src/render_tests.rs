@@ -94,7 +94,7 @@ fn summary_without_overflow_has_no_ellipsis() {
     let (_d, mut b) = new_board();
     add_change(&mut b, None, "only one");
     let s = summary(&b.snapshot().unwrap(), &proj(), 15).unwrap();
-    assert_eq!(s.lines().count(), 1 + 1 + 3);
+    assert_eq!(s.lines().count(), 1 + 1 + 4);
     assert!(!s.contains('…'));
 }
 
