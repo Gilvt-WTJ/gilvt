@@ -735,6 +735,38 @@ impl Workspace {
         cx.notify();
     }
 
+    /// 「恢复会话」 on a station's session whose terminal was closed: a new tab in the session's directory running
+    /// its resume command (the sidebar's 已结束 path when the registry still has it, else from the history). The
+    /// same id links it again, so the card turns live once its hooks report.
+    pub(crate) fn board_resume(&mut self, board: PaneId, r: &SessionRef, window: &mut Window, cx: &mut Context<Self>) {
+        let key = gilvt_agent::AgentKind::from_name(&r.agent).map(|a| gilvt_agent::local_key(a, r.session_id.clone()));
+        let Some(key) = key else { return self.board_error(board, crate::i18n::text("会话记录已不存在", "The session's record no longer exists"), cx) };
+        if cx.try_global::<Agents>().is_some_and(|a| a.registry().get(&key).is_some()) {
+            return self.resume_ended(key, crate::launcher::Location::NewTab, window, cx);
+        }
+        let cwd = cx.try_global::<crate::launcher::History>().and_then(|h| h.find(key.0, &key.1)).map(|e| e.cwd.clone()).filter(|c| !c.as_os_str().is_empty());
+        let Some(cwd) = cwd else {
+            return self.board_error(board, crate::i18n::text("不知道该会话的目录，无法恢复", "The session directory is unknown, so it cannot be resumed"), cx);
+        };
+        if !cwd.is_dir() {
+            let outcome = crate::launcher::sessions_model::Resume::NoDir(cwd);
+            if let Some(text) = outcome.toast() {
+                self.board_error(board, text, cx);
+            }
+            return;
+        }
+        let launch = cx.global::<crate::theme::AppSettings>().0.agent.launch(key.0);
+        let command = gilvt_agent::resume_command(launch, key.0, &key.1, &cwd);
+        self.run_command(crate::launcher::Location::NewTab, cwd, command, window, cx);
+    }
+
+    fn board_error(&mut self, board: PaneId, text: impl Into<String>, cx: &mut Context<Self>) {
+        if let Some(ui) = self.board_ui_mut(board) {
+            ui.error = Some(text.into());
+        }
+        cx.notify();
+    }
+
     /// 「新建 Agent 开始做」: a new tab in the project's directory running the remembered Agent (model,
     /// permission) with the start prompt as its argument. Nothing is typed into a running agent.
     pub(crate) fn board_start_agent(&mut self, board: PaneId, id: CardId, window: &mut Window, cx: &mut Context<Self>) {

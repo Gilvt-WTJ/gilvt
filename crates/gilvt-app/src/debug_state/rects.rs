@@ -171,6 +171,8 @@ pub enum RectId {
     BoardDoingCard(i64),
     /// Its 「跳到会话」 (station card id).
     BoardDoingJump(i64),
+    /// 「正在进行」 card's 「恢复会话」 (no live session, a gone one).
+    BoardDoingResume(i64),
     /// 「▸ ✓ 已完成 N 站」 of a task card (project, task card id; 0 = 未分组).
     BoardDoneToggle(i64, i64),
     /// 「已完成的任务 K」 heading of a project (project id).
@@ -237,6 +239,8 @@ pub enum RectId {
     BoardDetailTellAgent,
     /// 「发送备注」 of the n-th session card (several live sessions).
     BoardDetailSendNotes(usize),
+    /// 「恢复会话」 on the station detail's gone session `i`.
+    BoardDetailResume(usize),
     /// The 「看板 4/9」 on the header of sidebar section n.
     SidebarBoardProgress(usize),
     /// The 「看板 #5 …」 row under the inspector's status card.

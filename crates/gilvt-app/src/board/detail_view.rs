@@ -214,8 +214,10 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 let send = matches!(&tell, TellAgent::PerCard(v) if v.contains(&i));
                 s = s.child(session_card(pane, id, i, l, send, &k, &mono, cx));
             }
+            let resume = super::detail_model::show_resume(&d.body, writable);
             for (i, g) in gone.iter().enumerate() {
                 let r = g.clone();
+                let back = g.clone();
                 s = s.child(
                     div()
                         .id(("board-detail-gone", i))
@@ -224,7 +226,24 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                         .gap_2()
                         .text_color(k.dim)
                         .child(short(g))
-                        .child(div().text_color(k.faint).child(format!("· {} ·", t("已离开", "Left"))))
+                        .child(div().text_color(k.faint).child(format!("· {} ·", t("已断开", "Disconnected"))))
+                        .when(resume, |row| {
+                            row.child(
+                                div()
+                                    .id(("board-detail-resume", i))
+                                    .relative()
+                                    .children(rects::recorder(RectId::BoardDetailResume(i)))
+                                    .px(px(8.))
+                                    .py(px(2.))
+                                    .rounded(px(6.))
+                                    .border_1()
+                                    .border_color(k.accent)
+                                    .text_color(k.accent)
+                                    .cursor_pointer()
+                                    .child(t("恢复会话", "Resume Session"))
+                                    .on_click(cx.listener(move |ws, _, window, cx| ws.board_resume(pane, &back, window, cx))),
+                            )
+                        })
                         .child(
                             div()
                                 .id(("board-detail-gone-review", i))

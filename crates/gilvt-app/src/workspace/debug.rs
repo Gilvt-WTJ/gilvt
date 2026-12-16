@@ -276,10 +276,18 @@ impl Workspace {
         let doing = model
             .doing
             .iter()
-            .map(|d| ds::BoardDoingDebug { station: d.station, project: path_of(d.project), task: d.task, title: d.title.clone(), rect: rect(RectId::BoardDoingCard(d.station)), rect_jump: rect(RectId::BoardDoingJump(d.station)) })
+            .map(|d| ds::BoardDoingDebug { station: d.station, project: path_of(d.project), task: d.task, title: d.title.clone(), rect: rect(RectId::BoardDoingCard(d.station)), rect_jump: rect(RectId::BoardDoingJump(d.station)), rect_resume: rect(RectId::BoardDoingResume(d.station)) })
             .collect();
         let writable = cx.try_global::<crate::board::BoardState>().is_some_and(|s| s.access == gilvt_board::Access::ReadWrite);
         let detail = self.board_detail(b, here, cx).map(|(d, _)| {
+            let gone = match &d.body {
+                DetailBody::Doing { gone, .. } => gone
+                    .iter()
+                    .enumerate()
+                    .map(|(i, g)| ds::BoardGoneDebug { agent: g.agent.clone(), session_id: g.session_id.clone(), rect_resume: rect(RectId::BoardDetailResume(i)) })
+                    .collect(),
+                _ => Vec::new(),
+            };
             let (kind, live) = match &d.body {
                 DetailBody::Doing { live, .. } => (
                     "doing",
@@ -305,6 +313,7 @@ impl Workspace {
                 kind,
                 rect: rect(RectId::BoardDetail),
                 live,
+                gone,
                 buttons: ds::BoardDetailButtons {
                     start_new_agent: rect(RectId::BoardDetailStart),
                     mark_doing: rect(RectId::BoardDetailMarkDoing),

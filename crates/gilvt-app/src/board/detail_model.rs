@@ -105,6 +105,20 @@ pub fn tell_agent(body: &DetailBody, writable: bool) -> TellAgent {
     }
 }
 
+/// Whether 「恢复会话」 shows on the station detail's gone sessions (never on a read-only board).
+pub fn show_resume(body: &DetailBody, writable: bool) -> bool {
+    writable && matches!(body, DetailBody::Doing { gone, .. } if !gone.is_empty())
+}
+
+/// The session 「正在进行」's card resumes in place of 「跳到会话」: the most recently linked one of `linked` (link
+/// order, a session may repeat) that is not live, when none is live and the board is writable.
+pub fn doing_resume<'a>(linked: &'a [SessionRef], is_live: &dyn Fn(&SessionRef) -> bool, writable: bool) -> Option<&'a SessionRef> {
+    if !writable || linked.iter().any(is_live) {
+        return None;
+    }
+    linked.last()
+}
+
 fn finished(s: Status) -> bool {
     matches!(s, Status::Done | Status::Dropped)
 }

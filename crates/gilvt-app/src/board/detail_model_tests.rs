@@ -183,3 +183,25 @@ fn notes_pending_truth_table() {
         assert!(!notes_pending(&body, true), "no live sessions outside doing");
     }
 }
+
+#[test]
+fn resume_shows_on_gone_sessions_of_a_writable_board() {
+    let gone = DetailBody::Doing { live: Vec::new(), gone: vec![sref("g")] };
+    assert!(show_resume(&gone, true));
+    assert!(!show_resume(&gone, false), "read-only board: hidden");
+    assert!(!show_resume(&DetailBody::Doing { live: Vec::new(), gone: Vec::new() }, true));
+    assert!(!show_resume(&DetailBody::Dropped, true));
+    // Alongside a live one the gone card still offers it.
+    assert!(show_resume(&doing_with(&[false]), true));
+}
+
+#[test]
+fn doing_card_resumes_the_latest_gone_session_only_without_a_live_one() {
+    let linked = [sref("old"), sref("new")];
+    let none = |_: &SessionRef| false;
+    assert_eq!(doing_resume(&linked, &none, true), Some(&sref("new")));
+    assert_eq!(doing_resume(&linked, &none, false), None, "read-only board");
+    let old_live = |s: &SessionRef| s.session_id == "old";
+    assert_eq!(doing_resume(&linked, &old_live, true), None, "a live session gets 跳到会话 instead");
+    assert_eq!(doing_resume(&[], &none, true), None);
+}

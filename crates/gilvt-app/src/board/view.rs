@@ -94,6 +94,26 @@ pub fn live_agents(snap: &Snapshot, cx: &gpui::App) -> LiveAgents {
     out
 }
 
+/// Per card, the session 「正在进行」 offers 「恢复会话」 for (`detail_model::doing_resume`): the latest one
+/// that worked on it, when none is in a pane any more.
+pub fn resume_targets(snap: &Snapshot, cx: &gpui::App) -> HashMap<CardId, SessionRef> {
+    let writable = writable(cx);
+    let mut out = HashMap::new();
+    if !writable {
+        return out;
+    }
+    let is_live = |r: &SessionRef| crate::workspace::board_live_dot(r, cx).is_some();
+    for p in &snap.projects {
+        for c in p.tasks.iter().flat_map(|t| t.changes.iter()).chain(p.loose.iter()) {
+            let linked: Vec<SessionRef> = c.sessions.iter().filter(|l| l.role != "created").map(|l| l.session.clone()).collect();
+            if let Some(r) = super::detail_model::doing_resume(&linked, &is_live, writable) {
+                out.insert(c.id, r.clone());
+            }
+        }
+    }
+    out
+}
+
 /// The filter in effect: the chip's project while it is on the board, else 全部.
 pub fn filter(b: &BoardPane, snap: &Snapshot) -> Filter {
     match b.ui.filter {
@@ -223,7 +243,8 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
             );
         }
     } else {
-        map = map.child(doing_section(pane, b, &model, &live, cols, &k, cx));
+        let resume = resume_targets(&snapshot, cx);
+        map = map.child(doing_section(pane, b, &model, &live, &resume, cols, &k, cx));
         for p in &model.projects {
             map = map.child(project_block(pane, b, p, cols, &k, cx));
         }
@@ -516,18 +537,20 @@ fn agent_word(d: AgentDot) -> &'static str {
 }
 
 /// 「正在进行 N」 and a card per doing station (or one grey line without any).
-fn doing_section(pane: PaneId, b: &BoardPane, m: &BoardV2, live: &LiveAgents, cols: usize, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn doing_section(pane: PaneId, b: &BoardPane, m: &BoardV2, live: &LiveAgents, resume: &HashMap<CardId, SessionRef>, cols: usize, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
     let title = if crate::i18n::english() { format!("In Progress {}", m.doing.len()) } else { format!("正在进行 {}", m.doing.len()) };
     let mut sec = div().flex().flex_col().gap(px(10.)).child(section_title(title, k));
     if m.doing.is_empty() {
         return sec.child(div().text_color(k.faint).child(crate::i18n::text("现在没有进行中的事项", "Nothing is in progress right now"))).into_any_element();
     }
-    let cards = m.doing.iter().map(|d| doing_card(pane, b, d, live.get(&d.station).map(Vec::as_slice).unwrap_or(&[]), k, cx)).collect();
+    let cards = m.doing.iter().map(|d| doing_card(pane, b, d, live.get(&d.station).map(Vec::as_slice).unwrap_or(&[]), resume.get(&d.station), k, cx)).collect();
     sec = sec.child(grid(cols, cards));
     sec.into_any_element()
 }
 
-fn doing_card(pane: PaneId, b: &BoardPane, d: &DoingCard, live: &[(String, AgentDot, PaneId)], k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
+#[allow(clippy::too_many_arguments)]
+fn doing_card(pane: PaneId, b: &BoardPane, d: &DoingCard, live: &[(String, AgentDot, PaneId)], resume: Option<&SessionRef>, k: &Colors, cx: &mut Context<Workspace>) -> AnyElement {
     let ui = crate::theme::current(cx).ui.clone();
     let id = d.station;
     let selected = b.ui.selected == Some(id);
@@ -569,6 +592,27 @@ fn doing_card(pane: PaneId, b: &BoardPane, d: &DoingCard, live: &[(String, Agent
                 .on_click(cx.listener(move |ws, _, _, cx| {
                     cx.stop_propagation();
                     ws.board_jump(target, cx)
+                })),
+        );
+    }
+    if let Some(r) = resume.filter(|_| live.is_empty()).cloned() {
+        foot = foot.child(div().flex_1()).child(
+            div()
+                .id(("board-doing-resume", id as usize))
+                .relative()
+                .children(rects::recorder(RectId::BoardDoingResume(id)))
+                .px(px(8.))
+                .py(px(2.))
+                .rounded(px(6.))
+                .border_1()
+                .border_color(k.accent)
+                .text_color(k.accent)
+                .cursor_pointer()
+                .hover(|st| st.bg(with_alpha_h(k.accent, 0.15)))
+                .child(crate::i18n::text("恢复会话", "Resume Session"))
+                .on_click(cx.listener(move |ws, _, window, cx| {
+                    cx.stop_propagation();
+                    ws.board_resume(pane, &r, window, cx)
                 })),
         );
     }

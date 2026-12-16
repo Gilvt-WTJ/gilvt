@@ -731,6 +731,8 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK36 | fake agent 用 `继续看板 #<站>` 开始一站；看板上改这一站的备注；会话里发一条消息，再发一条 | `notes_pending` 变 `true`；第一条消息下出现一次「UserPromptSubmit 注入：[gilvt 项目看板] 用户更新了…」和新备注，之后 `notes_pending` 为 `false`；第二条不再注入 | [AK36](../tests/gui/cases/AK/AK36.md) |
 | AK37 | 同 AK36 开始一站并改备注；点「告诉正在做的 Agent」 | 改后 `notes_pending == true`、`buttons.tell_agent` 出现；点击后会话屏幕出现备注更新文字（作为用户消息，不另带注入），按钮消失、`notes_pending` 为 `false` | [AK37](../tests/gui/cases/AK/AK37.md) |
 | AK38 | 进行中的站写了备注；把 compact 的 SessionStart 载荷交给 `gilvt hook claude SessionStart`（fake agent 不会 compact） | 输出的看板摘要（`additionalContext`）里有这条备注 | [AK38](../tests/gui/cases/AK/AK38.md) |
+| AK39 | fake agent 开始一站后 `/exit` 并关掉它的标签；看板选中这一站，在「已断开」的会话卡片上点「恢复会话」 | 详情 `gone` 一条且有 `rect_resume`、`live` 为空；点击后新标签输入 `claude --resume <id>` 并运行 fake agent，会话重新报到后 `live` 一条、`gone` 为空（只读看板不显示按钮，由单元测试覆盖） | [AK39](../tests/gui/cases/AK/AK39.md) |
+| AK40 | 同 AK39 断开后，在「正在进行」卡片上点「恢复会话」 | 卡片 `rect_jump` 为 `null`、`rect_resume` 出现；点击恢复最近关联的那个会话，之后 `rect_jump` 出现、`rect_resume` 为 `null` | [AK40](../tests/gui/cases/AK/AK40.md) |
 
 ## 已知限制（M1）
 

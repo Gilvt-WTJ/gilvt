@@ -322,6 +322,8 @@ pub struct BoardDoingDebug {
     pub rect: Option<Rect4>,
     /// 「跳到会话」; null without a session still in a pane.
     pub rect_jump: Option<Rect4>,
+    /// 「恢复会话」 (in place of 「跳到会话」: no session in a pane, a gone one; writable board); else null.
+    pub rect_resume: Option<Rect4>,
 }
 
 /// `windows[].board.projects[].tasks[]`: an open task card.
@@ -498,11 +500,22 @@ pub struct BoardDetailDebug {
     pub rect: Option<Rect4>,
     /// The sessions on it (doing only), as the panel's cards.
     pub live: Vec<BoardLiveDebug>,
+    /// The doing station's sessions no longer in a pane (「已断开」), in link order.
+    pub gone: Vec<BoardGoneDebug>,
     pub buttons: BoardDetailButtons,
     /// The 「要做什么 / 定了什么」 text (a click edits it).
     pub notes_rect: Option<Rect4>,
     /// A live session has not seen the current notes (the board is writable).
     pub notes_pending: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardGoneDebug {
+    /// claude | codex
+    pub agent: String,
+    pub session_id: String,
+    /// 「恢复会话」; null on a read-only board.
+    pub rect_resume: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
