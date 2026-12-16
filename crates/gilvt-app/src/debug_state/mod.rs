@@ -507,6 +507,34 @@ pub struct BoardDetailDebug {
     pub notes_rect: Option<Rect4>,
     /// A live session has not seen the current notes (the board is writable).
     pub notes_pending: bool,
+    /// The done station's recap card; null for every other kind.
+    pub recap: Option<BoardRecapDebug>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRecapDebug {
+    /// Full prompt texts in the station window, oldest first.
+    pub prompts: Vec<String>,
+    /// Changed files (empty while computing).
+    pub files: Vec<BoardRecapFileDebug>,
+    /// 「按整个会话统计」 is shown.
+    pub whole_session: bool,
+    pub computing: bool,
+    pub conclusion: Option<String>,
+    pub commits: usize,
+    pub rect_input: Option<Rect4>,
+    pub rect_output: Option<Rect4>,
+    pub rect_conclusion: Option<Rect4>,
+    /// 「全部改动」.
+    pub rect_all: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRecapFileDebug {
+    pub path: String,
+    pub added: u32,
+    pub removed: u32,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

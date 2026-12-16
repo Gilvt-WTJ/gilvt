@@ -324,6 +324,29 @@ impl Workspace {
                 },
                 notes_rect: rect(RectId::BoardDetailNotes),
                 notes_pending: crate::board::detail_model::notes_pending(&d.body, writable),
+                recap: match &d.body {
+                    DetailBody::Done { recap } => {
+                        use crate::board::recap_model::RecapOutput;
+                        let (rows, whole_session, computing): (&[_], bool, bool) = match &recap.output {
+                            RecapOutput::Files { files, .. } => (files, false, false),
+                            RecapOutput::WholeSession(files) => (files, true, false),
+                            RecapOutput::Computing => (&[], false, true),
+                        };
+                        Some(ds::BoardRecapDebug {
+                            prompts: recap.prompts.iter().map(|p| p.text.clone()).collect(),
+                            files: rows.iter().enumerate().map(|(i, f)| ds::BoardRecapFileDebug { path: f.path.clone(), added: f.added, removed: f.removed, rect: rect(RectId::BoardRecapFile(i)) }).collect(),
+                            whole_session,
+                            computing,
+                            conclusion: recap.conclusion.clone(),
+                            commits: recap.facts.commits.len(),
+                            rect_input: rect(RectId::BoardRecapInput),
+                            rect_output: rect(RectId::BoardRecapOutput),
+                            rect_conclusion: rect(RectId::BoardRecapConclusion),
+                            rect_all: rect(RectId::BoardRecapAll),
+                        })
+                    }
+                    _ => None,
+                },
             }
         });
         let filter = match crate::board::view::filter(b, snapshot) {

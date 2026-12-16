@@ -1051,6 +1051,18 @@ fn board_debug() -> BoardDebug {
             buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0), delete: None, tell_agent: None },
             notes_rect: r(6.0),
             notes_pending: true,
+            recap: Some(BoardRecapDebug {
+                prompts: vec!["先做 A".into(), "再做 B".into()],
+                files: vec![BoardRecapFileDebug { path: "src/a.rs".into(), added: 3, removed: 1, rect: r(26.0) }],
+                whole_session: false,
+                computing: false,
+                conclusion: Some("完成".into()),
+                commits: 2,
+                rect_input: r(27.0),
+                rect_output: r(28.0),
+                rect_conclusion: None,
+                rect_all: r(29.0),
+            }),
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
@@ -1083,6 +1095,12 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["tasks"][0], json!({"task": 3, "title": "board", "rect": [1.0, 10.0, 20.0, 10.0], "rect_toggle_done": [19.0, 10.0, 20.0, 10.0], "expanded": true, "unread": 1}));
     assert_eq!(b["projects"][0]["done_tasks"], json!({"open": false, "rect_toggle": [20.0, 10.0, 20.0, 10.0], "items": [{"task": 8, "title": "旧任务", "rect": null}]}));
     assert_eq!(b["doing"][0], json!({"station": 5, "project": "/p/gilvt", "task": 3, "title": "写测试", "rect": [21.0, 10.0, 20.0, 10.0], "rect_jump": null, "rect_resume": [25.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["detail"]["recap"], json!({
+        "prompts": ["先做 A", "再做 B"],
+        "files": [{"path": "src/a.rs", "added": 3, "removed": 1, "rect": [26.0, 10.0, 20.0, 10.0]}],
+        "whole_session": false, "computing": false, "conclusion": "完成", "commits": 2,
+        "rect_input": [27.0, 10.0, 20.0, 10.0], "rect_output": [28.0, 10.0, 20.0, 10.0], "rect_conclusion": null, "rect_all": [29.0, 10.0, 20.0, 10.0]
+    }));
     assert_eq!(b["detail"]["gone"], json!([{"agent": "codex", "session_id": "s0", "rect_resume": [24.0, 10.0, 20.0, 10.0]}]));
     assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
     assert_eq!(b["confirm"], json!({"kind": "task", "id": 3, "rect_yes": [13.0, 10.0, 20.0, 10.0], "rect_task_only": [14.0, 10.0, 20.0, 10.0], "rect_no": null}));

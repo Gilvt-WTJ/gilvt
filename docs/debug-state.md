@@ -255,13 +255,21 @@ rect 什么时候有：这些 rect 都在元素绘制（prepaint）时记录，�
 | `projects[].lines` | 数组 | 兼容 v1 的视图：每张任务卡片一项，与 `tasks` 同序：`{ task, title, rect, stations, rect_delete, rect_name }`。`task` 是任务卡片 id，未分组为 `null`；`rect` 是**任务卡片**（v1 是整条线）；`rect_delete` 是卡片标题右侧的「删除」，**只在指针停在卡片上时画出**（其余时候和未分组为 `null`）：用例先 `hover` 到 `rect` 或 `rect_name`，再等 `rect_delete != null` 后点击；`rect_name` 是卡片标题「#id 标题」（右键打开任务的菜单），未分组为 `null` |
 | `…stations` | 数组 | 任务卡片里的站：先已完成的（卡片折叠时它们的 `rect` 为 `null`），再进行中 / 待做（/ 已放弃，开了「显示已放弃」时）：`{ id, title, status, color_role, agents, rect, rect_delete, unread }`。`status`：`todo` / `doing` / `done` / `dropped`；`color_role`：圆点的颜色角色，等于状态名（`done` 绿、`doing` 强调色、`todo` / `dropped` 灰）；`agents`：还在 pane 里的关联会话 `[{ agent, state }]`，`state` 与左栏行的 `status` 同一套词（`thinking` / `running_tool` / `awaiting_approval` / `awaiting_answer` / `idle` / `errored` …）；`rect` 是站这一行（点击 = 选中；拖动排序，松开在某一行上 = 插到它前面）；`rect_delete` 是行右上角的 ×，**只在指针停在这一行上时画出**（否则 `null`）：用例先 `hover` 到 `rect`，再等它不为 `null` 后点击；`unread` = 已完成且还没看（标题后有蓝色小圆点）。只读看板（`board_store.access` 为 `read_only_newer`）不画任何删除入口 |
 | `doing` | 数组 | 顶部「正在进行」的卡片（经筛选后），按站最近活动倒序：`{ station, project, task, title, rect, rect_jump, rect_resume }`。`station` 是进行中站的卡片 id，`project` 是项目目录，`task` 是任务卡片 id（未分组为 `null`），`title` 是站标题；`rect` 是整张卡片（点击 = 选中该站）；`rect_jump` 是「跳到会话」（关联会话还在某个 pane 里时才有，否则 `null`），点击把那个 pane 的窗口和标签带到前面；`rect_resume` 是「恢复会话」（没有关联会话在 pane 里、但有断开的会话，且看板可写时代替「跳到会话」出现，否则 `null`），点击在新标签里恢复最近关联的那个会话 |
-| `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, buttons, notes_rect, notes_pending }` |
+| `detail` | 对象或 `null` | 站详情面板，没选中站（或站已不在）时 `null`：`{ id, kind, rect, live, gone, buttons, notes_rect, notes_pending, recap }` |
 | `detail.kind` | 字符串 | `doing` / `todo` / `done` / `dropped`（决定下面哪些按钮存在） |
 | `detail.live` | 数组 | 进行中站的会话卡片 `[{ agent, session_id, pane, waiting, rect_jump, rect_inspector, rect_send_notes }]`：`session_id` 是原始 id（左栏行的 `session` 是 `<agent>:<id>`）；`waiting` = 在等你（卡片带等待边框）；`rect_jump`「跳到 pane」，`rect_inspector`「过程检查器」；`rect_send_notes`「发送备注」（站有多个活会话、且这个会话还没看到当前备注、也不在等你（`waiting`）时才有，否则 `null`；点击把备注更新发进该会话并回车） |
 | `detail.gone` | 数组 | 进行中站已断开（不在任何 pane 里）的会话 `[{ agent, session_id, rect_resume }]`，按关联顺序；`rect_resume`「恢复会话」，只读看板为 `null`；点击在新标签里于会话目录运行恢复命令（Claude：配置的启动命令加 `--resume <id>`；Codex：`codex resume <id>`）并切过去，目录未知或不存在时在看板上显示错误 |
-| `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review, delete, tell_agent }`（`delete`：头部红色删除按钮，任何状态都有，只读看板为 `null`）：待办站有前两个，已完成站有后两个，不在界面上的为 `null`。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应。`tell_agent`：「备注（Agent 可见）」下的「告诉正在做的 Agent」，只有一个活会话且它还没看到当前备注、也不在等你确认（`waiting`，此时回车会回答它的对话框）时才有（多个活会话时改用各卡片的 `rect_send_notes`），只读看板为 `null`；点击把与 hook 注入相同的备注更新发进该会话的 pane 并回车，之后按钮消失 |
+| `detail.buttons` | 对象 | `{ start_new_agent, mark_doing, reopen, open_review, delete, tell_agent }`（`delete`：头部红色删除按钮，任何状态都有，只读看板为 `null`）：待办站有前两个，已完成站有后两个，不在界面上的为 `null`；`open_review` 是已完成站回顾卡片底部的「查看完整会话 →」链接。`start_new_agent` 在项目目录不存在时画成禁用，点了没有反应。`tell_agent`：「备注（Agent 可见）」下的「告诉正在做的 Agent」，只有一个活会话且它还没看到当前备注、也不在等你确认（`waiting`，此时回车会回答它的对话框）时才有（多个活会话时改用各卡片的 `rect_send_notes`），只读看板为 `null`；点击把与 hook 注入相同的备注更新发进该会话的 pane 并回车，之后按钮消失 |
 | `detail.notes_pending` | 布尔 | 有不在等你的活会话还没看到当前备注（只读看板恒为 `false`）；发送后变为 `false` |
 | `detail.notes_rect` | rect 或 `null` | 「备注（Agent 可见）」的文字（点击进入编辑；编辑时是输入框） |
+| `detail.recap` | 对象或 `null` | 已完成站的回顾卡片，仅 `kind == "done"` 时非 `null`：`{ prompts, files, whole_session, computing, conclusion, commits, rect_input, rect_output, rect_conclusion, rect_all }` |
+| `detail.recap.prompts` | 字符串数组 | 站窗口内的提示词全文，最早的在前 |
+| `detail.recap.files` | 数组 | 改动文件 `[{ path, added, removed, rect }]`；统计中（`computing`）为空；`rect` 是该文件行（点击打开其 diff） |
+| `detail.recap.whole_session` | 布尔 | 显示了「按整个会话统计」（找不到站的时间窗口，文件取自整个会话） |
+| `detail.recap.computing` | 布尔 | 改动还在统计中 |
+| `detail.recap.conclusion` | 字符串或 `null` | Agent 写的结论全文；没有时 `null` |
+| `detail.recap.commits` | 整数 | 窗口内的提交数 |
+| `detail.recap.rect_input` / `rect_output` / `rect_conclusion` / `rect_all` | rect 或 `null` | 「输入」「产出」「结论」区块，以及「全部改动」；不在界面上的为 `null` |
 | `add_station_rects` | 数组 | 每张任务卡片底部的「＋ 加一站」：`[{ task, project, rect }]`（`project` 是项目目录） |
 | `chips` | 数组 | 看板上方的筛选项，按绘制顺序：`[{ kind, project, active, rect }]`。`kind`：`all`（「全部项目」）/ `project`（`project` 是项目目录，其余为 `null`）/ `unread`（「新完成（未读）M」，有未读或正在筛选时才有；筛选中只显示含未读站的任务并展开其已完成站，此时 `filter` 为 `null`）/ `dropped`（「显示已放弃」）/ `add_project`（末尾的「＋ 添加项目」，表单打开时 `active` 为 `true`）；`active` = 亮着（筛选中的项目，或已放弃正在显示）；`rect` 点击 = 切换（`add_project`：打开表单；只读看板上只显示「更新版本」提示） |
 | `unread` | 数字 | 整个看板未读的已完成站数（不受筛选影响；「新完成（未读）M」的 M）。选中一个未读站（站行、「正在进行」卡片、右键菜单）即标为已读 |
