@@ -237,6 +237,9 @@ pub(super) fn card(members: &[Member], i: &Inputs) -> ArtCard {
         range,
         live_base,
         quiet_group: None,
+        started_at: started,
+        prompt: lead.prompt(),
+        follow_up_prompts: members[1..].iter().map(|m| m.prompt()).collect(),
     }
 }
 

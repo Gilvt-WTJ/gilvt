@@ -8,6 +8,9 @@ pub mod pending;
 #[cfg(test)]
 mod pending_tests;
 pub mod progress;
+pub mod recap_model;
+#[cfg(test)]
+mod recap_model_tests;
 pub mod requests;
 pub mod v2_model;
 #[cfg(test)]

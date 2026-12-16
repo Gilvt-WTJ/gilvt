@@ -23,7 +23,7 @@ use super::timeline_model::is_shell;
 pub const SHOWN_FILES: usize = 8;
 const TITLE_MAX: usize = 48;
 /// A timeline turn and a ledger record are the same turn when they started this close together.
-const SAME_TURN_SLACK_MS: u64 = 30_000;
+pub(crate) const SAME_TURN_SLACK_MS: u64 = 30_000;
 const TEST_COMMANDS: [&str; 6] = ["go test", "npm test", "pnpm test", "pytest", "cargo test", "make test"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -107,6 +107,12 @@ pub struct ArtCard {
     /// Running only: the lead's `before` (the live list is measured from it).
     pub live_base: Option<TreeId>,
     pub quiet_group: Option<u32>,
+    /// When the lead started (None when unknown): the recap scopes cards to a station window by it.
+    pub started_at: Option<SystemTime>,
+    /// The lead's full prompt.
+    pub prompt: String,
+    /// The follow-ups' full prompts, oldest first.
+    pub follow_up_prompts: Vec<String>,
 }
 
 /// The summary line: the session net's files and line counts, or — until the net is in — the Done cards'
@@ -483,6 +489,9 @@ pub mod tests_support {
             range: None,
             live_base: None,
             quiet_group: None,
+            started_at: None,
+            prompt: String::new(),
+            follow_up_prompts: Vec::new(),
         }
     }
 }

@@ -169,6 +169,9 @@ fn art_card(turn: u32, added: u32) -> crate::inspector::artifacts_model::ArtCard
         range: None,
         live_base: None,
         quiet_group: None,
+        started_at: None,
+        prompt: String::new(),
+        follow_up_prompts: Vec::new(),
     }
 }
 
