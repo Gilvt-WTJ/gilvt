@@ -291,6 +291,7 @@ pub fn render(ws: &Workspace, pane: PaneId, b: &BoardPane, window: &Window, cx: 
             ws.board_drag_moved(pane, &d, cx);
         }))
         .child(main);
+    crate::workspace::ensure_recap_commits(b, cx);
     if let Some((detail, missing)) = ws.board_detail(b, window.window_handle().window_id(), cx) {
         let dot = snapshot
             .projects

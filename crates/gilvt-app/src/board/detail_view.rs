@@ -1,7 +1,7 @@
 //! Draws the station detail panel right of the line map (spec §7.2, mockup drawer): the crumb and a mini line
 //! on top, then by status — doing: a card per session still in a pane (waiting ones outlined in the
 //! waiting color) and a row per session that left; todo: whether it can start, 新建 Agent 开始做 / 标为进行中;
-//! done: 结论, 用时, changed files, 打开会话回看 / 重新打开 — then the notes (edited in place) and 经过.
+//! done: the recap (输入 / 产出 / 结论), 重新打开 / 查看完整会话 → — then the notes (edited in place) and 经过.
 //!
 //! Every button and section has its own element id (`board-detail-…`), for DebugState rects (Task 9).
 
@@ -11,6 +11,7 @@ use gilvt_board::{SessionRef, Status};
 use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedString};
 
 use super::detail_model::{event_label, Detail, DetailBody, LiveSession, TellAgent};
+use super::recap_model::{Facts, RecapOutput};
 use super::{BoardPane, Editing};
 use crate::debug_state::rects::{self, RectId};
 use crate::pane_tree::PaneId;
@@ -112,10 +113,41 @@ fn status_word(s: Status) -> &'static str {
     }
 }
 
-/// The session a done station's 「打开会话回看」 opens: the one that finished it, else the last that touched it.
+/// The session a done station's 「查看完整会话 →」 opens: the one that finished it, else the last that touched it.
 fn review_session(d: &Detail) -> Option<SessionRef> {
     let by_kind = |kind: &str| d.history.iter().rev().find(|h| h.kind == kind).and_then(|h| h.session.clone());
     by_kind("done").or_else(|| d.history.iter().rev().find_map(|h| h.session.clone()))
+}
+
+/// 「用时 {d} · {n} 个会话 · {k} 个提交」 (plan Global Constraints).
+fn facts_line(f: &Facts) -> String {
+    let took = f.took.map(crate::sidebar::model::duration_label).unwrap_or_else(|| "—".into());
+    let (n, c) = (f.sessions, f.commits.len());
+    match crate::i18n::current() {
+        crate::i18n::Language::English => format!("Took {took} · {n} sessions · {c} commits"),
+        _ => format!("用时 {took} · {n} 个会话 · {c} 个提交"),
+    }
+}
+
+/// The conclusion as written: one row per line (blank lines kept as space), a `- ` / `* ` bullet as 「•」 with
+/// a hanging indent, `#` headings bold. Not a full Markdown renderer (the app has only the preview's).
+fn conclusion_text(c: &str, k: &K) -> gpui::Div {
+    let mut col = div().flex().flex_col().gap(px(2.)).min_w_0().text_color(k.text);
+    for line in c.lines() {
+        let trimmed = line.trim_start();
+        let indent = (line.len() - trimmed.len()) as f32 * 4.;
+        let row = if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+            div().flex().min_w_0().gap(px(6.)).pl(px(indent)).child(div().flex_none().text_color(k.dim).child("•")).child(div().flex_1().min_w_0().child(rest.to_string()))
+        } else if let Some(rest) = trimmed.strip_prefix('#') {
+            div().min_w_0().pt_1().font_weight(FontWeight::SEMIBOLD).child(rest.trim_start_matches('#').trim().to_string())
+        } else if trimmed.is_empty() {
+            div().h(px(6.))
+        } else {
+            div().min_w_0().pl(px(indent)).child(trimmed.to_string())
+        };
+        col = col.child(row);
+    }
+    col
 }
 
 pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_dot: Option<Hsla>, cx: &mut Context<Workspace>) -> AnyElement {
@@ -284,47 +316,123 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
             )
             .into_any_element()
         }
-        DetailBody::Done { conclusion, took, files } => {
-            let mut s = div().id("board-detail-done").flex().flex_col().gap_2();
-            if let Some(c) = conclusion {
-                s = s.child(section(t("结论", "Conclusion"), &k).child(div().min_w_0().text_color(k.text).child(c.clone())));
+        DetailBody::Done { recap } => {
+            let mut s = div().id("board-detail-done").flex().flex_col().gap_2().min_w_0();
+
+            // 输入: the prompts of the station's window, two lines each until clicked.
+            let mut input = section(t("输入", "Input"), &k).id("board-recap-input").relative().children(rects::recorder(RectId::BoardRecapInput));
+            if recap.prompts.is_empty() {
+                input = input.child(div().min_w_0().text_color(k.faint).child(t("这一站没有记录到消息", "No messages recorded for this station")));
             }
-            if let Some(took) = took {
-                s = s.child(section(t("用时", "Took"), &k).child(div().min_w_0().text_color(k.dim).child(crate::sidebar::model::duration_label(*took))));
+            let open = if b.recap_open_card == Some(id) { b.recap_open.clone() } else { Default::default() };
+            for (i, p) in recap.prompts.iter().enumerate() {
+                let full = open.contains(&i);
+                let when = crate::inspector::timeline_model::local_clock(p.at, false);
+                input = input.child(
+                    div()
+                        .id(("board-recap-prompt", i))
+                        .flex()
+                        .flex_col()
+                        .min_w_0()
+                        .gap(px(2.))
+                        .text_size(px(12.))
+                        .cursor_pointer()
+                        .child(div().text_size(px(11.)).text_color(k.faint).child(when))
+                        .child(
+                            div()
+                                .min_w_0()
+                                .text_color(k.text)
+                                .line_height(px(17.))
+                                .when(!full, |d| d.max_h(px(34.)).overflow_hidden())
+                                .child(p.text.clone()),
+                        )
+                        .on_click(cx.listener(move |ws, _, _, cx| ws.board_toggle_recap_prompt(pane, i, cx))),
+                );
+            }
+            s = s.child(input);
+
+            // 产出: the files changed in the window.
+            let mut output = section(t("产出", "Output"), &k).id("board-recap-output").relative().children(rects::recorder(RectId::BoardRecapOutput));
+            let (files, hidden, whole): (&[super::recap_model::RecapFile], bool, bool) = match &recap.output {
+                RecapOutput::Files { files, counts_hidden, .. } => (files, *counts_hidden, false),
+                RecapOutput::WholeSession(files) => (files, false, true),
+                RecapOutput::Computing => (&[], false, false),
+            };
+            if matches!(recap.output, RecapOutput::Computing) {
+                output = output.child(div().min_w_0().text_color(k.faint).child(t("净改动还在计算", "Net changes are still being calculated")));
+            } else if files.is_empty() {
+                output = output.child(div().min_w_0().text_color(k.faint).child(t("没有改动文件", "No files changed")));
+            }
+            if whole {
+                output = output.child(div().min_w_0().text_size(px(11.)).text_color(k.waiting).child(t("按整个会话统计", "Counted over the whole session")));
+            }
+            for (i, f) in files.iter().enumerate() {
+                let full = f.path.clone();
+                output = output.child(
+                    div()
+                        .id(("board-recap-file", i))
+                        .relative()
+                        .children(rects::recorder(RectId::BoardRecapFile(i)))
+                        .tooltip(move |_, cx| cx.new(|_| crate::sidebar::tooltip::SidebarTooltip::new(vec![full.clone()])).into())
+                        .flex()
+                        .min_w_0()
+                        .gap_2()
+                        .font(mono.clone())
+                        .text_size(px(11.5))
+                        .cursor_pointer()
+                        .hover(|st| st.bg(k.card))
+                        .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(k.text).child(f.path.clone()))
+                        .when(!hidden, |row| {
+                            row.child(div().flex_none().text_color(k.added).child(format!("+{}", f.added)))
+                                .child(div().flex_none().text_color(k.removed).child(format!("−{}", f.removed)))
+                        })
+                        .on_click(cx.listener(move |ws, _, window, cx| ws.board_open_recap_file(pane, i, window, cx))),
+                );
             }
             if !files.is_empty() {
-                let mut list = section(t("改动的文件", "Changed files"), &k);
-                for (i, f) in files.iter().enumerate() {
-                    let full = f.path.clone();
-                    list = list.child(
-                        div()
-                            .id(("board-detail-file", i))
-                            .tooltip(move |_, cx| cx.new(|_| crate::sidebar::tooltip::SidebarTooltip::new(vec![full.clone()])).into())
-                            .flex()
-                            .min_w_0()
-                            .gap_2()
-                            .font(mono.clone())
-                            .text_size(px(11.5))
-                            .child(div().flex_1().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().text_color(k.text).child(f.path.clone()))
-                            .child(div().flex_none().text_color(k.added).child(format!("+{}", f.added)))
-                            .child(div().flex_none().text_color(k.removed).child(format!("−{}", f.removed))),
-                    );
-                }
-                s = s.child(list);
+                output = output.child(
+                    div().flex().child(
+                        button("board-recap-all", t("全部改动", "All Changes"), false, true, &k)
+                            .relative()
+                            .children(rects::recorder(RectId::BoardRecapAll))
+                            .on_click(cx.listener(move |ws, _, window, cx| ws.board_open_recap_all(pane, window, cx))),
+                    ),
+                );
             }
+            s = s.child(output);
+
+            // 结论: the agent's own words (line breaks kept), then the facts gilvt adds.
+            let mut conclusion = section(t("结论", "Conclusion"), &k).id("board-recap-conclusion").relative().children(rects::recorder(RectId::BoardRecapConclusion));
+            conclusion = match recap.conclusion.as_deref().filter(|c| !c.trim().is_empty()) {
+                Some(c) => conclusion.child(conclusion_text(c, &k)),
+                None => conclusion.child(div().min_w_0().text_color(k.faint).child(t("未记录结论", "No conclusion recorded"))),
+            };
+            conclusion = conclusion.child(div().min_w_0().pt_1().text_size(px(11.)).text_color(k.dim).child(facts_line(&recap.facts)));
+            for c in &recap.facts.commits {
+                conclusion = conclusion.child(div().min_w_0().overflow_hidden().text_ellipsis().whitespace_nowrap().font(mono.clone()).text_size(px(11.)).text_color(k.faint).child(c.clone()));
+            }
+            s = s.child(conclusion);
+
             let who = review_session(d);
-            let review = button("board-detail-review", t("打开会话回看", "Open Session Review"), false, who.is_some(), &k).relative().children(rects::recorder(RectId::BoardDetailReview));
+            let review = div()
+                .id("board-detail-review")
+                .relative()
+                .children(rects::recorder(RectId::BoardDetailReview))
+                .text_size(px(12.))
+                .text_color(if who.is_some() { k.accent } else { k.faint })
+                .child(t("查看完整会话 →", "View Full Session →"));
             let review = match who {
-                Some(r) => review.on_click(cx.listener(move |ws, _, window, cx| ws.board_review(pane, &r, window, cx))),
+                Some(r) => review.cursor_pointer().hover(|st| st.underline()).on_click(cx.listener(move |ws, _, window, cx| ws.board_review(pane, &r, window, cx))),
                 None => review,
             };
             s.child(
                 div()
                     .flex()
                     .flex_wrap()
-                    .gap_2()
-                    .child(review)
-                    .child(button("board-detail-reopen", t("重新打开", "Reopen"), false, true, &k).relative().children(rects::recorder(RectId::BoardDetailReopen)).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Todo, cx)))),
+                    .items_center()
+                    .gap_3()
+                    .child(button("board-detail-reopen", t("重新打开", "Reopen"), false, true, &k).relative().children(rects::recorder(RectId::BoardDetailReopen)).on_click(cx.listener(move |ws, _, _, cx| ws.board_set_status(pane, id, Status::Todo, cx))))
+                    .child(review),
             )
             .into_any_element()
         }

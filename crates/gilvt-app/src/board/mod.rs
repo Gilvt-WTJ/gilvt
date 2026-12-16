@@ -219,6 +219,13 @@ pub struct BoardPane {
     pub detail_scroll: ScrollHandle,
     /// The two inputs of the 「＋ 添加项目」 form while it is open (`ui.add_project`).
     pub add_fields: Option<AddProjectFields>,
+    /// The project's commits in a done station's window (`git log`, run once per station in the background;
+    /// empty while it runs, and for a project that is not a git repository).
+    pub recap_commits: Rc<RefCell<std::collections::HashMap<CardId, Vec<String>>>>,
+    /// The recap prompts shown in full (the rest are clamped to two lines), for station `recap_open_card`:
+    /// another selected station starts with all of them collapsed.
+    pub recap_open: std::collections::HashSet<usize>,
+    pub recap_open_card: Option<CardId>,
 }
 
 /// The inputs of the 「＋ 添加项目」 form, with their event subscriptions.
@@ -242,6 +249,9 @@ impl BoardPane {
             detail: Rc::default(),
             detail_scroll: ScrollHandle::new(),
             add_fields: None,
+            recap_commits: Rc::default(),
+            recap_open: Default::default(),
+            recap_open_card: None,
         }
     }
 

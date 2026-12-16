@@ -446,7 +446,7 @@ impl Workspace {
     }
 
     /// Quick Look on `files[file]` of `range`, ←/→ walking `files`.
-    fn open_range_files(
+    pub(crate) fn open_range_files(
         &mut self,
         range: &am::CardRange,
         files: &[am::FileRow],

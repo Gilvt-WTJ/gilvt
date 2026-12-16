@@ -7,7 +7,9 @@ use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Pix
 
 use super::{PaneView, Tab, Workspace};
 use crate::agents::Agents;
-use crate::board::detail_model::{self, Detail, FileDelta, LiveSession};
+use crate::board::detail_model::{self, Detail, DetailBody, LiveSession};
+use crate::board::recap_model::{RecapFile, RecapOutput};
+use crate::inspector::artifacts_model::{self as am, ArtCard};
 use crate::board::line_model::AgentDot;
 use crate::board::pending::{Confirm, DeleteChoice, PendingDelete};
 use crate::board::{AddProjectFields, AddProjectForm, BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
@@ -611,26 +613,51 @@ pub(super) fn live_session<'a>(agents: &'a Agents, r: &SessionRef) -> Option<&'a
     agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())
 }
 
-/// The files a session changed, from its 「产物」: the session net once computed, else every task card's
-/// files (line counts summed per file).
-fn session_files(agents: &Agents, r: &SessionRef) -> Vec<FileDelta> {
+/// A session's 「产物」 task cards (the recap picks those in the station window).
+fn session_cards(agents: &Agents, r: &SessionRef) -> Vec<ArtCard> {
     let Some(s) = agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id) else { return Vec::new() };
-    let a = super::build_artifacts_for(agents, s);
-    let delta = |f: &crate::inspector::artifacts_model::FileRow| FileDelta { path: f.path.clone(), added: f.added, removed: f.removed };
-    if let Some(net) = a.net.as_ref().filter(|n| !n.computing && !n.files.is_empty()) {
-        return net.files.iter().map(delta).collect();
+    super::build_artifacts_for(agents, s).cards
+}
+
+/// Starts the `git log` of the selected done station's window once (in the background; the panel redraws when
+/// it is in). Never runs git itself, so the render path can call it.
+pub(crate) fn ensure_recap_commits(b: &BoardPane, cx: &mut Context<Workspace>) {
+    let Some(d) = b.selected_detail(cx) else { return };
+    let id = d.card.id;
+    let status = d.siblings.get(d.position.0.wrapping_sub(1)).map(|s| s.1).or(d.card.status);
+    if status != Some(Status::Done) || b.recap_commits.borrow().contains_key(&id) {
+        return;
     }
-    let mut out: Vec<FileDelta> = Vec::new();
-    for f in a.cards.iter().rev().flat_map(|c| c.files.iter()) {
-        match out.iter_mut().find(|x| x.path == f.path) {
-            Some(x) => {
-                x.added += f.added;
-                x.removed += f.removed;
-            }
-            None => out.push(delta(f)),
+    let Some(w) = crate::board::recap_model::station_window(&d) else { return };
+    b.recap_commits.borrow_mut().insert(id, Vec::new());
+    let secs = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let (from, to, dir) = (secs(w.from), secs(w.to), d.project.path.clone());
+    let cache = b.recap_commits.clone();
+    let job = cx.background_executor().spawn(async move { git_commits(&dir, from, to) });
+    cx.spawn(async move |ws, cx| {
+        let commits = job.await;
+        if commits.is_empty() {
+            return;
         }
+        cache.borrow_mut().insert(id, commits);
+        let _ = ws.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+}
+
+/// 「abc1234 subject」 per commit in `dir` between the two unix times; empty outside a repository or on error.
+fn git_commits(dir: &std::path::Path, from: u64, to: u64) -> Vec<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", &format!("--since=@{from}"), &format!("--until=@{to}"), "--format=%h %s"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect(),
+        _ => Vec::new(),
     }
-    out
 }
 
 impl Workspace {
@@ -682,8 +709,67 @@ impl Workspace {
                 notes_pending: crate::board::notes_pending(card, r, cx),
             })
         };
-        let files = |r: &SessionRef| agents.map(|a| session_files(a, r)).unwrap_or_default();
-        Some((detail_model::build(&d, &live, &files), d.missing))
+        let cards = |r: &SessionRef| agents.map(|a| session_cards(a, r)).unwrap_or_default();
+        let diff = |r: &am::CardRange| agents.and_then(|a| a.recorder().diff(&r.repo_root, &r.before, &r.after));
+        let commits = b.recap_commits.borrow().get(&card).cloned().unwrap_or_default();
+        Some((detail_model::build(&d, &live, &cards, &diff, &commits), d.missing))
+    }
+
+    /// The selected done station's recap files and their range (None: counted without one).
+    fn board_recap_files(&self, board: PaneId, window: &Window, cx: &App) -> Option<(Vec<RecapFile>, Option<am::CardRange>)> {
+        let PaneView::Board(b) = self.panes.get(&board)? else { return None };
+        let (d, _) = self.board_detail(b, window.window_handle().window_id(), cx)?;
+        let DetailBody::Done { recap } = d.body else { return None };
+        match recap.output {
+            RecapOutput::Files { files, range, .. } => Some((files, range)),
+            RecapOutput::WholeSession(files) => Some((files, None)),
+            RecapOutput::Computing => None,
+        }
+    }
+
+    /// A recap file row: Quick Look on it as the station left it (←/→ walk the recap's files); without a range,
+    /// the file as it is now.
+    pub(crate) fn board_open_recap_file(&mut self, board: PaneId, file: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((files, range)) = self.board_recap_files(board, window, cx) else { return };
+        if files.is_empty() {
+            return;
+        }
+        let rows: Vec<am::FileRow> = files
+            .iter()
+            .map(|f| am::FileRow { path: f.path.clone(), abs: f.abs.clone(), status: 'M', added: f.added, removed: f.removed, binary: false, old_path: None })
+            .collect();
+        match range {
+            Some(range) => self.open_range_files(&range, &rows, file, window, cx),
+            None => {
+                let req = crate::preview_view::OpenRequest {
+                    sources: rows.iter().map(|f| crate::preview_view::Source::File(gilvt_agent::host::HostPath::local(f.abs.clone()))).collect(),
+                    index: file.min(rows.len() - 1),
+                    line: None,
+                    annotation: None,
+                    rev: None,
+                    turn: None,
+                };
+                self.open_preview(req, false, Some(board), window, cx);
+            }
+        }
+    }
+
+    /// 「全部改动」: Quick Look from the recap's first file.
+    pub(crate) fn board_open_recap_all(&mut self, board: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_open_recap_file(board, 0, window, cx);
+    }
+
+    /// A recap prompt clicked: shown in full / clamped again (a newly selected station starts collapsed).
+    pub(crate) fn board_toggle_recap_prompt(&mut self, board: PaneId, prompt: usize, cx: &mut Context<Self>) {
+        let Some(b) = self.board_mut(board) else { return };
+        if b.recap_open_card != b.ui.selected {
+            b.recap_open.clear();
+            b.recap_open_card = b.ui.selected;
+        }
+        if !b.recap_open.remove(&prompt) {
+            b.recap_open.insert(prompt);
+        }
+        cx.notify();
     }
 
     /// 「跳到 pane」: the pane's window and tab come to the front.
