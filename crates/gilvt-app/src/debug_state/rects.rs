@@ -241,6 +241,14 @@ pub enum RectId {
     BoardRecapAll,
     /// Its notes text (or the field while it is edited).
     BoardDetailNotes,
+    /// Its title line (`#id 标题`).
+    BoardDetailTitle,
+    /// Its 「经过」 section.
+    BoardDetailHistory,
+    /// A project's 「＋ 新任务」 (project id).
+    BoardAddTask(i64),
+    /// The inline 「＋ 新任务」 field while it is open (project id).
+    BoardAddTaskField(i64),
     /// 「跳到 pane」 of the n-th session card.
     BoardDetailJump(usize),
     /// 「过程检查器」 of the n-th session card.

@@ -685,6 +685,8 @@ fn project_block(pane: PaneId, b: &BoardPane, p: &ProjectBlock, cols: usize, k: 
     if add_task_field.is_none() {
         head = head.child(div()
             .id(("board-add-task", id as usize))
+            .relative()
+            .children(rects::recorder(RectId::BoardAddTask(id)))
             .text_color(k.faint)
             .cursor_pointer()
             .hover(|st| st.text_color(k.accent))
@@ -694,7 +696,7 @@ fn project_block(pane: PaneId, b: &BoardPane, p: &ProjectBlock, cols: usize, k: 
     let mut sec = div().flex().flex_col().gap(px(10.)).when(p.missing, |d| d.opacity(0.6)).child(head);
     // The inline field is a full-width row under the head, not squeezed into it.
     if let Some(f) = add_task_field {
-        sec = sec.child(f);
+        sec = sec.child(div().relative().children(rects::recorder(RectId::BoardAddTaskField(id))).child(f));
     }
     if !p.tasks.is_empty() {
         let cards = p.tasks.iter().map(|t| task_card(pane, b, p, t, k, cx)).collect();

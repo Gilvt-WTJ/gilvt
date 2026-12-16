@@ -1041,6 +1041,7 @@ fn board_debug() -> BoardDebug {
             name_source: "readme",
             tasks: vec![BoardTaskDebug { task: Some(3), title: "board".into(), rect: r(1.0), rect_toggle_done: r(19.0), expanded: true, unread: 1 }],
             done_tasks: BoardDoneTasksDebug { open: false, rect_toggle: r(20.0), items: vec![BoardDoneTaskDebug { task: 8, title: "旧任务".into(), rect: None }] },
+            rect_add_task: r(30.0),
         }],
         detail: Some(BoardDetailDebug {
             id: 5,
@@ -1063,6 +1064,11 @@ fn board_debug() -> BoardDebug {
                 rect_conclusion: None,
                 rect_all: r(29.0),
             }),
+            rect_title: r(31.0),
+            rect_history: None,
+            notes_title: "备注（Agent 可见）".into(),
+            notes_hint: Some("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到".into()),
+            contained: true,
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
@@ -1074,7 +1080,25 @@ fn board_debug() -> BoardDebug {
         unread: 1,
         rect_mark_all_read: r(22.0),
         columns: 2,
+        add_task: Some(BoardAddTaskDebug { project: "/p/gilvt".into(), text: "一个很长的任务名".into(), rect: r(32.0), full_row: true }),
     }
+}
+
+#[test]
+fn detail_contained_checks_every_rect_against_the_panel_x_range() {
+    let mut d = board_debug().detail.unwrap();
+    d.rect = Some([100.0, 0.0, 340.0, 700.0]);
+    d.rect_title = Some([112.0, 10.0, 316.0, 20.0]);
+    d.rect_history = None;
+    d.notes_rect = Some([112.0, 40.0, 316.0, 20.0]);
+    let recap = d.recap.as_mut().unwrap();
+    (recap.rect_input, recap.rect_output, recap.rect_conclusion, recap.rect_all) = (None, None, None, None);
+    recap.files[0].rect = Some([112.0, 80.0, 316.0, 20.0]);
+    assert!(detail_contained(&d));
+    d.recap.as_mut().unwrap().rect_conclusion = Some([112.0, 100.0, 600.0, 20.0]);
+    assert!(!detail_contained(&d), "a conclusion wider than the panel overflows");
+    d.rect = None;
+    assert!(!detail_contained(&d), "no panel drawn");
 }
 
 #[test]
@@ -1115,6 +1139,13 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null, "rect_send_notes": [23.0, 10.0, 20.0, 10.0]}));
     assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null, "tell_agent": null}));
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["detail"]["rect_title"], json!([31.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["detail"]["rect_history"], json!(null));
+    assert_eq!(b["detail"]["notes_title"], "备注（Agent 可见）");
+    assert_eq!(b["detail"]["notes_hint"], "写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到");
+    assert_eq!(b["detail"]["contained"], true);
+    assert_eq!(b["projects"][0]["rect_add_task"], json!([30.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["add_task"], json!({"project": "/p/gilvt", "text": "一个很长的任务名", "rect": [32.0, 10.0, 20.0, 10.0], "full_row": true}));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));
     assert_eq!(b["chips"][1], json!({ "kind": "add_project", "project": null, "active": false, "rect": [9.0, 10.0, 20.0, 10.0] }));

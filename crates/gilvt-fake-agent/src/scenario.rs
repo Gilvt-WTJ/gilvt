@@ -18,7 +18,7 @@ pub const SCENARIO_PREFIX: &str = "@scenario:";
 pub const BOARD_PROMPT_PREFIX: &str = "继续看板 #";
 
 /// The built-in scenarios (`crates/gilvt-fake-agent/scenarios/*.toml`), by name.
-pub const BUILTIN: [(&str, &str); 34] = [
+pub const BUILTIN: [(&str, &str); 35] = [
     ("default", include_str!("../scenarios/default.toml")),
     ("ask-question", include_str!("../scenarios/ask-question.toml")),
     ("approve-bash", include_str!("../scenarios/approve-bash.toml")),
@@ -63,6 +63,7 @@ pub const BUILTIN: [(&str, &str); 34] = [
     // GUI acceptance cases AK (project board): Bash steps really run `gilvt board …`.
     ("board-split", include_str!("../scenarios/board-split.toml")),
     ("board-continue", include_str!("../scenarios/board-continue.toml")),
+    ("board-two-stations", include_str!("../scenarios/board-two-stations.toml")),
 ];
 
 #[derive(Clone, Debug, PartialEq)]

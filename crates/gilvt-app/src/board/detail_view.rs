@@ -211,7 +211,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().flex_1().min_w_0().overflow_hidden().text_size(px(15.)).font_weight(FontWeight::BOLD).child(format!("#{id} {}", d.title)))
+                .child(div().relative().children(rects::recorder(RectId::BoardDetailTitle)).flex_1().min_w_0().overflow_hidden().text_size(px(15.)).font_weight(FontWeight::BOLD).child(format!("#{id} {}", d.title)))
                 .child(
                     div()
                         .flex_none()
@@ -492,7 +492,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
     }
 
     // 经过.
-    let mut history = section(t("经过", "History"), &k).id("board-detail-history");
+    let mut history = section(t("经过", "History"), &k).relative().children(rects::recorder(RectId::BoardDetailHistory)).id("board-detail-history");
     for (i, h) in d.history.iter().enumerate() {
         let when = crate::inspector::timeline_model::local_clock(UNIX_EPOCH + Duration::from_secs(h.at.max(0) as u64), false);
         let mut row = div().flex().flex_col().min_w_0().gap(px(2.)).text_size(px(11.5)).child(

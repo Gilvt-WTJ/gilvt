@@ -270,6 +270,7 @@ impl Workspace {
                     name_source: p.name_source.as_str(),
                     tasks,
                     done_tasks,
+                    rect_add_task: rect(RectId::BoardAddTask(p.id)),
                 }
             })
             .collect();
@@ -308,7 +309,8 @@ impl Workspace {
                 DetailBody::Done { .. } => ("done", Vec::new()),
                 DetailBody::Dropped => ("dropped", Vec::new()),
             };
-            ds::BoardDetailDebug {
+            let editing_notes = b.field.as_ref().is_some_and(|f| f.0 == crate::board::Editing::Notes(d.id));
+            let mut out = ds::BoardDetailDebug {
                 id: d.id,
                 kind,
                 rect: rect(RectId::BoardDetail),
@@ -347,7 +349,24 @@ impl Workspace {
                     }
                     _ => None,
                 },
+                rect_title: rect(RectId::BoardDetailTitle),
+                rect_history: rect(RectId::BoardDetailHistory),
+                notes_title: crate::i18n::text("备注（Agent 可见）", "Notes (visible to agents)").to_string(),
+                notes_hint: (d.notes.trim().is_empty() && !editing_notes)
+                    .then(|| crate::i18n::text("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到", "Requirements or decisions for the agent; agents read them with gilvt board").to_string()),
+                contained: false,
+            };
+            out.contained = ds::detail_contained(&out);
+            out
+        });
+        let add_task = b.field.as_ref().and_then(|f| match &f.0 {
+            crate::board::Editing::AddTask { project } => {
+                let field = rect(RectId::BoardAddTaskField(*project));
+                let head = rect(RectId::BoardProject(*project));
+                let full_row = matches!((field, head), (Some(f), Some(h)) if (f[0] - h[0]).abs() <= 1.0 && (f[2] - h[2]).abs() <= 1.0);
+                Some(ds::BoardAddTaskDebug { project: path_of(*project), text: f.1.read(cx).text().to_string(), rect: field, full_row })
             }
+            _ => None,
         });
         let filter = match crate::board::view::filter(b, snapshot) {
             crate::board::v2_model::Filter::Project(id) => Some(id),
@@ -389,7 +408,7 @@ impl Workspace {
             let items = crate::board::view::menu_entries(m, snapshot).into_iter().map(|(i, label)| ds::BoardMenuItemDebug { id: i, label, rect: rect(RectId::BoardMenuItem(i)) }).collect();
             ds::BoardMenuDebug { kind, id, items }
         });
-        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing, unread, rect_mark_all_read: if unread > 0 { rect(RectId::BoardMarkAllRead) } else { None }, columns: crate::board::v2_model::columns((b.map_width.get() - 24.).max(0.)) })
+        Some(ds::BoardDebug { pane, filter: filter.map(path_of), selected: b.ui.selected, show_dropped: b.ui.show_dropped, projects, detail, add_station_rects, chips, add_project, confirm, undo, menu, doing, unread, rect_mark_all_read: if unread > 0 { rect(RectId::BoardMarkAllRead) } else { None }, columns: crate::board::v2_model::columns((b.map_width.get() - 24.).max(0.)), add_task })
     }
 
     /// The editor panes of every tab, in tab then layout order.

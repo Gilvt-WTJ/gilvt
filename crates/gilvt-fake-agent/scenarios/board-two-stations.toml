@@ -1,0 +1,59 @@
+description = "Project board: one session does two stations in a row (AK42). Turn 1 is `@scenario:board-two-stations 继续看板 #<id>` ({card} is that id); turn 2 follows on its own and takes the station id from the file `next-station` in the cwd. Each turn starts its station, writes one file (a.txt / b.txt) and finishes it with a four-part conclusion on stdin (`--note -`). The Bash steps really run (exec)."
+
+[[step]]
+prompt = "继续看板 #{card}"
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board start {card}", description = "Start the card" }
+exec = true
+ms = 200
+
+[[step]]
+tool = "Write"
+input = { file_path = "{cwd}/a.txt", content = "station one\n" }
+writes = [{ path = "{cwd}/a.txt", content = "station one\n" }]
+result = "File created successfully at: {cwd}/a.txt"
+ms = 200
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board done {card} --note -", description = "Finish the card" }
+exec = true
+stdin = "做了什么\n写了 a.txt\n关键决定（及原因）\n只改一个文件，范围最小\n怎么验证的\ncat a.txt\n遗留问题\n无\n"
+ms = 200
+
+[[step]]
+reply = "Finished board card #{card}."
+
+[[step]]
+idle = true
+
+[[step]]
+prompt = "接着做下一站（next-station 里的站）"
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board start $(cat next-station)", description = "Start the card" }
+exec = true
+ms = 200
+
+[[step]]
+tool = "Write"
+input = { file_path = "{cwd}/b.txt", content = "station two\n" }
+writes = [{ path = "{cwd}/b.txt", content = "station two\n" }]
+result = "File created successfully at: {cwd}/b.txt"
+ms = 200
+
+[[step]]
+tool = "Bash"
+input = { command = "gilvt board done $(cat next-station) --note -", description = "Finish the card" }
+exec = true
+stdin = "做了什么\n写了 b.txt\n关键决定（及原因）\n和第一站分开提交\n怎么验证的\ncat b.txt\n遗留问题\n无\n"
+ms = 200
+
+[[step]]
+reply = "Finished the next station."
+
+[[step]]
+idle = true
