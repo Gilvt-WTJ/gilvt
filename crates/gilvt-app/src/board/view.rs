@@ -495,7 +495,9 @@ fn delete_button(id: SharedString, rect: RectId, glyph: &'static str, k: &Colors
 
 /// The inline field when it edits `what`.
 fn field_for(b: &BoardPane, what: &Editing) -> Option<AnyElement> {
-    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().w_full().child(f.1.clone()).into_any_element())
+    // Renames sit inside a flex-row head (bounded); the add fields and notes take their own full-width row.
+    let full = matches!(what, Editing::AddTask { .. } | Editing::AddStation { .. } | Editing::Notes(_));
+    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().when(full, |d| d.w_full()).when(!full, |d| d.w(px(180.))).child(f.1.clone()).into_any_element())
 }
 
 fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hsla {

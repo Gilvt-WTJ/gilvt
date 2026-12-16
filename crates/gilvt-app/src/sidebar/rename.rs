@@ -223,8 +223,17 @@ impl Render for RenameField {
         } else if self.text.all_selected() {
             row.child(div().min_w_0().bg(selection).child(text))
         } else if self.wrap {
-            let shown = div().flex_1().min_w_0().child(text).children(self.marked.clone().map(|m| div().underline().child(m)));
-            row.child(shown).child(caret)
+            // One wrapping text run with the caret as its last glyph, so it follows the last character.
+            let marked = self.marked.clone().unwrap_or_default();
+            let (a, b) = (text.len(), text.len() + marked.len());
+            let full = format!("{text}{marked}\u{258F}");
+            let end = full.len();
+            let mut runs = vec![];
+            if !marked.is_empty() {
+                runs.push((a..b, gpui::HighlightStyle { underline: Some(gpui::UnderlineStyle { thickness: px(1.), ..Default::default() }), ..Default::default() }));
+            }
+            runs.push((b..end, gpui::HighlightStyle { color: Some(accent), ..Default::default() }));
+            row.child(div().flex_1().min_w_0().child(gpui::StyledText::new(full).with_highlights(runs)))
         } else {
             row.child(text).children(self.marked.clone().map(|m| div().underline().child(m))).child(caret)
         }
