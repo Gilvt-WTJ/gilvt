@@ -96,6 +96,8 @@ pub struct RenameField {
     marked: Option<String>,
     /// The grey hint while the field is empty.
     placeholder: SharedString,
+    /// Soft-wrap the text and grow in height (the board's inline fields); still one logical line.
+    wrap: bool,
     _blur: Subscription,
 }
 
@@ -121,7 +123,7 @@ impl RenameField {
     pub fn with_placeholder(current: &str, placeholder: &str, window: &mut Window, cx: &mut Context<Self>) -> Self {
         let focus_handle = cx.focus_handle();
         let blur = cx.on_blur(&focus_handle, window, |_, _, cx| cx.emit(RenameEvent::Blurred));
-        RenameField { focus_handle, text: RenameText::new(current), marked: None, placeholder: placeholder.to_string().into(), _blur: blur }
+        RenameField { focus_handle, text: RenameText::new(current), marked: None, placeholder: placeholder.to_string().into(), wrap: false, _blur: blur }
     }
 
     /// What is typed so far (untrimmed).
@@ -132,6 +134,11 @@ impl RenameField {
     /// Longest text the field keeps (default [`MAX_CHARS`]); paths need more.
     pub fn set_max_chars(&mut self, max_chars: usize) {
         self.text.set_max_chars(max_chars);
+    }
+
+    /// Soft-wraps long text over several lines instead of scrolling off one (⏎ still submits).
+    pub fn set_wrap(&mut self, wrap: bool) {
+        self.wrap = wrap;
     }
 
     /// Starts with the cursor after the text instead of all of it selected (typing adds, not replaces).
@@ -194,14 +201,14 @@ impl Render for RenameField {
             .flex()
             .items_center()
             .w_full()
-            .h(px(18.))
+            .when(!self.wrap, |d| d.h(px(18.)).whitespace_nowrap())
+            .when(self.wrap, |d| d.min_h(px(18.)).py(px(1.)).whitespace_normal())
             .px(px(3.))
             .rounded(px(3.))
             .border_1()
             .border_color(accent)
             .bg(bg)
             .overflow_hidden()
-            .whitespace_nowrap()
             // IME: typed text reaches `replace_text_in_range` through this input handler.
             .child(
                 canvas(|_, _, _| {}, move |bounds, _, window, cx| {
@@ -214,7 +221,10 @@ impl Render for RenameField {
         if text.is_empty() && self.marked.is_none() {
             row.child(caret).child(div().ml(px(2.)).text_color(placeholder).child(self.placeholder.clone()))
         } else if self.text.all_selected() {
-            row.child(div().bg(selection).child(text))
+            row.child(div().min_w_0().bg(selection).child(text))
+        } else if self.wrap {
+            let shown = div().flex_1().min_w_0().child(text).children(self.marked.clone().map(|m| div().underline().child(m)));
+            row.child(shown).child(caret)
         } else {
             row.child(text).children(self.marked.clone().map(|m| div().underline().child(m))).child(caret)
         }

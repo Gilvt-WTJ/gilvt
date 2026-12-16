@@ -416,7 +416,7 @@ pub enum Editing {
     AddTask { project: ProjectId },
     RenameCard(CardId),
     RenameProject(ProjectId),
-    /// The detail panel's 「要做什么 / 定了什么」 (saved on ⏎ and on blur; may be emptied).
+    /// The detail panel's 「备注（Agent 可见）」 (saved on ⏎ and on blur; may be emptied).
     Notes(CardId),
 }
 

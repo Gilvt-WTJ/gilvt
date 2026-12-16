@@ -503,7 +503,7 @@ pub struct BoardDetailDebug {
     /// The doing station's sessions no longer in a pane (「已断开」), in link order.
     pub gone: Vec<BoardGoneDebug>,
     pub buttons: BoardDetailButtons,
-    /// The 「要做什么 / 定了什么」 text (a click edits it).
+    /// The 「备注（Agent 可见）」 text (a click edits it).
     pub notes_rect: Option<Rect4>,
     /// A live session has not seen the current notes (the board is writable).
     pub notes_pending: bool,

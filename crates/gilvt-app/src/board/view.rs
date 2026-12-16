@@ -495,7 +495,7 @@ fn delete_button(id: SharedString, rect: RectId, glyph: &'static str, k: &Colors
 
 /// The inline field when it edits `what`.
 fn field_for(b: &BoardPane, what: &Editing) -> Option<AnyElement> {
-    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().w(px(180.)).child(f.1.clone()).into_any_element())
+    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().w_full().child(f.1.clone()).into_any_element())
 }
 
 fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hsla {
@@ -678,18 +678,21 @@ fn project_block(pane: PaneId, b: &BoardPane, p: &ProjectBlock, cols: usize, k: 
     let counts = if crate::i18n::english() { format!("Done {} / {} · {} in progress", p.done, p.total, p.doing) } else { format!("完成 {} / {} · 进行中 {}", p.done, p.total, p.doing) };
     head = head.child(div().text_size(px(11.)).text_color(k.dim).child(counts)).child(div().flex_1());
     let add_task = Editing::AddTask { project: id };
-    head = head.child(match field_for(b, &add_task) {
-        Some(f) => f,
-        None => div()
+    let add_task_field = field_for(b, &add_task);
+    if add_task_field.is_none() {
+        head = head.child(div()
             .id(("board-add-task", id as usize))
             .text_color(k.faint)
             .cursor_pointer()
             .hover(|st| st.text_color(k.accent))
             .child(crate::i18n::text("＋ 新任务", "＋ New Task"))
-            .on_click(cx.listener(move |ws, _, window, cx| ws.board_begin_edit(pane, add_task.clone(), String::new(), window, cx)))
-            .into_any_element(),
-    });
+            .on_click(cx.listener(move |ws, _, window, cx| ws.board_begin_edit(pane, add_task.clone(), String::new(), window, cx))));
+    }
     let mut sec = div().flex().flex_col().gap(px(10.)).when(p.missing, |d| d.opacity(0.6)).child(head);
+    // The inline field is a full-width row under the head, not squeezed into it.
+    if let Some(f) = add_task_field {
+        sec = sec.child(f);
+    }
     if !p.tasks.is_empty() {
         let cards = p.tasks.iter().map(|t| task_card(pane, b, p, t, k, cx)).collect();
         sec = sec.child(grid(cols, cards));

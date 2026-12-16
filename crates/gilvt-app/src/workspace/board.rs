@@ -332,11 +332,12 @@ impl Workspace {
             Editing::AddStation { .. } => crate::i18n::text("新站点名，⏎ 添加", "New station, ⏎ to add"),
             Editing::AddTask { .. } => crate::i18n::text("新任务名，⏎ 添加", "New task, ⏎ to add"),
             Editing::RenameCard(_) | Editing::RenameProject(_) => crate::i18n::text("新名称，⏎ 保存", "New name, ⏎ to save"),
-            Editing::Notes(_) => crate::i18n::text("要做什么 / 定了什么", "What to do / what was decided"),
+            Editing::Notes(_) => crate::i18n::text("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到", "Requirements or decisions for the agent; agents read them with gilvt board"),
         };
         let notes = matches!(editing, Editing::Notes(_));
         let field = cx.new(|cx| {
             let mut f = RenameField::with_placeholder(&current, placeholder, window, cx);
+            f.set_wrap(matches!(editing, Editing::AddStation { .. } | Editing::AddTask { .. } | Editing::Notes(_)));
             if notes {
                 f.deselect();
             }
