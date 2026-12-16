@@ -31,7 +31,7 @@ pub const HELP: &str = "\
   export [--project <目录>]                导出 Markdown（默认全部项目）
   add [--task] [--under <任务id>] [--note <备注>] <标题>   添加；标题为 - 时从标准输入读，一行一个
   start <id>                               开始（进行中）
-  done <id> [--note <结论>]                完成
+  done <id> [--note <结论> | --note -]     完成（--note - 从标准输入读多行结论）
   drop <id> [--note <原因>]                放弃
   reopen <id>                              重新打开（待做）
   note <id> <文字>                         追加备注
@@ -43,7 +43,8 @@ pub const HELP: &str = "\
   name <名字>                              给当前目录的项目起名（1–40 字符；用户改过的名字不会被覆盖）
 把下面这段加到 CLAUDE.md / AGENTS.md，Agent 就会用看板记录进展：
 拆分多步任务时，用 `gilvt board add --task \"<任务>\"` 建任务，再用 `gilvt board add --under <任务id> -`（标准输入一行一个）记下每个 change。
-开始某个 change 前运行 `gilvt board start <id>`，做完运行 `gilvt board done <id> --note \"<结论>\"`。
+开始某个 change 前运行 `gilvt board start <id>`。
+完成后用 `gilvt board done <id> --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。
 不确定接下来做什么时运行 `gilvt board next`。
 ";
 
@@ -121,13 +122,25 @@ impl Flags {
 /// `project_dir` is where `add` puts new cards (the caller's resolved project).
 pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Result<Cmd, String> {
     let Some((name, rest)) = args.split_first() else { return Ok(Cmd::List { all: false, all_projects: false, json: false }) };
-    let status = |rest: &[String], status| -> Result<Cmd, String> {
+    let status = |rest: &[String], status, stdin: &mut dyn Read| -> Result<Cmd, String> {
         let f = Flags::new(rest, &["--note"], &[])?;
         let (id, extra) = f.id_and_rest(name)?;
         if !extra.is_empty() {
             return Err(format!("多余的参数：{}", extra.join(" ")));
         }
-        Ok(Cmd::Write(Op::SetStatus { id, status, note: f.value("--note").map(str::to_string), by_user: false }))
+        let note = match f.value("--note") {
+            Some("-") => {
+                let mut text = String::new();
+                stdin.read_to_string(&mut text).map_err(|e| format!("读取标准输入：{e}"))?;
+                let text = text.trim();
+                if text.is_empty() {
+                    return Err("结论为空".into());
+                }
+                Some(text.to_string())
+            }
+            other => other.map(str::to_string),
+        };
+        Ok(Cmd::Write(Op::SetStatus { id, status, note, by_user: false }))
     };
     match name.as_str() {
         "--help" | "-h" | "help" => Ok(Cmd::Help),
@@ -183,10 +196,10 @@ pub fn parse(args: &[String], mut stdin: impl Read, project_dir: &Path) -> Resul
             let note = f.value("--note").map(str::to_string);
             Ok(Cmd::Write(Op::Add { project_dir, title: f.positional.join(" "), parent, task, note }))
         }
-        "start" => status(rest, Status::Doing),
-        "done" => status(rest, Status::Done),
-        "drop" => status(rest, Status::Dropped),
-        "reopen" => status(rest, Status::Todo),
+        "start" => status(rest, Status::Doing, &mut stdin),
+        "done" => status(rest, Status::Done, &mut stdin),
+        "drop" => status(rest, Status::Dropped, &mut stdin),
+        "reopen" => status(rest, Status::Todo, &mut stdin),
         "note" | "rename" => {
             let f = Flags::new(rest, &[], &[])?;
             let (id, words) = f.id_and_rest(name)?;

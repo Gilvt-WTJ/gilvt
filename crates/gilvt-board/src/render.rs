@@ -179,9 +179,10 @@ pub fn show_text(d: &CardDetail) -> String {
     out
 }
 
-const HINTS: [&str; 3] = [
+const HINTS: [&str; 4] = [
     "开始一个 change 前 `gilvt board start <id>`，",
-    "做完 `gilvt board done <id> --note \"结论\"`；",
+    "做完 `gilvt board done <id> --note -` 从标准输入写结论，",
+    "分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题；",
     "新拆出的 change 用 `gilvt board add --under <任务id>`。",
 ];
 
@@ -191,7 +192,7 @@ pub fn onboarding_hint(project: &Path) -> String {
     format!(
         "[gilvt 项目看板 · {name}] 这个项目在看板上还没有未完成的事项。\n\
          拆分多步任务时，用 `gilvt board add --task \"<任务>\"` 建任务，再用 `gilvt board add --under <任务id> -`（标准输入一行一个）记下每个 change；\n\
-         开始前 `gilvt board start <id>`，做完 `gilvt board done <id> --note \"结论\"`。单步的小改动不用记。"
+         开始前 `gilvt board start <id>`，做完 `gilvt board done <id> --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。单步的小改动不用记。"
     )
 }
 

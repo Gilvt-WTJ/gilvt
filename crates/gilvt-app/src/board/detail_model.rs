@@ -208,7 +208,7 @@ pub fn event_label(kind: &str) -> String {
 pub fn start_prompt(id: CardId, title: &str, task: Option<(CardId, &str)>) -> String {
     let task = task.map(|(tid, t)| format!("（任务 #{tid} {t}）")).unwrap_or_default();
     format!(
-        "继续看板 #{id}「{title}」{task}。先运行 `gilvt board show {id}` 查看要求，开始时 `gilvt board start {id}`，完成后 `gilvt board done {id} --note \"结论\"`。"
+        "继续看板 #{id}「{title}」{task}。先运行 `gilvt board show {id}` 查看要求，开始时 `gilvt board start {id}`，完成后用 `gilvt board done {id} --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     )
 }
 

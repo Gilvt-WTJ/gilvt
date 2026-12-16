@@ -71,6 +71,25 @@ fn stdin_lines_are_cleaned() {
 }
 
 #[test]
+fn done_note_from_stdin() {
+    let cmd = parse(&args("done 5 --note -"), Cursor::new("做了什么\n- x\n"), Path::new("/proj")).unwrap();
+    let Cmd::Write(Op::SetStatus { id, note, .. }) = cmd else { panic!("{cmd:?}") };
+    assert_eq!((id, note.as_deref()), (5, Some("做了什么\n- x")));
+}
+
+#[test]
+fn done_note_stdin_empty_is_an_error() {
+    let e = parse(&args("done 5 --note -"), Cursor::new("  \n"), Path::new("/proj")).unwrap_err();
+    assert!(e.contains("结论为空"), "{e}");
+}
+
+#[test]
+fn help_names_the_four_sections() {
+    assert!(HELP.contains("关键决定"));
+    assert!(HELP.contains("--note -"));
+}
+
+#[test]
 fn task_with_under_is_rejected() {
     let e = p("add --task --under 3 x").unwrap_err();
     assert!(e.contains("任务不能放在别的任务下面"), "{e}");

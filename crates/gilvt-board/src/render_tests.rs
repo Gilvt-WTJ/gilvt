@@ -68,16 +68,17 @@ fn summary_caps_at_max_lines_and_none_when_empty() {
     let lines: Vec<&str> = s.lines().collect();
     assert_eq!(lines[0], "[gilvt 项目看板 · proj-a]");
     assert_eq!(lines[1], format!("  进行中  #{} c19（#{t} 任务）", t + 20));
-    let hints = &lines[lines.len() - 3..];
+    let hints = &lines[lines.len() - 4..];
     assert_eq!(
         hints,
         [
             "开始一个 change 前 `gilvt board start <id>`，",
-            "做完 `gilvt board done <id> --note \"结论\"`；",
+            "做完 `gilvt board done <id> --note -` 从标准输入写结论，",
+            "分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题；",
             "新拆出的 change 用 `gilvt board add --under <任务id>`。"
         ]
     );
-    let body = &lines[..lines.len() - 3];
+    let body = &lines[..lines.len() - 4];
     assert_eq!(body.len(), 15);
     // 20 open items; header + 13 shown + the overflow line = 15, 7 hidden.
     assert_eq!(*body.last().unwrap(), "… 另有 7 项，运行 gilvt board list 查看");

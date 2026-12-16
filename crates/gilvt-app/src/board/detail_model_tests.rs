@@ -133,11 +133,11 @@ fn done_shows_the_station_recap() {
 fn start_prompt_text() {
     assert_eq!(
         start_prompt(6, "看板界面", Some((3, "项目看板"))),
-        "继续看板 #6「看板界面」（任务 #3 项目看板）。先运行 `gilvt board show 6` 查看要求，开始时 `gilvt board start 6`，完成后 `gilvt board done 6 --note \"结论\"`。"
+        "继续看板 #6「看板界面」（任务 #3 项目看板）。先运行 `gilvt board show 6` 查看要求，开始时 `gilvt board start 6`，完成后用 `gilvt board done 6 --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     );
     assert_eq!(
         start_prompt(9, "修 bug", None),
-        "继续看板 #9「修 bug」。先运行 `gilvt board show 9` 查看要求，开始时 `gilvt board start 9`，完成后 `gilvt board done 9 --note \"结论\"`。"
+        "继续看板 #9「修 bug」。先运行 `gilvt board show 9` 查看要求，开始时 `gilvt board start 9`，完成后用 `gilvt board done 9 --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     );
 }
 
