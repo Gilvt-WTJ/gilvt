@@ -80,7 +80,7 @@ impl Workspace {
         };
         if let Some(ui) = self.board_ui_mut(pane) {
             ui.filter = project.map_or(crate::board::v2_model::Filter::All, crate::board::v2_model::Filter::Project);
-            ui.selected = card;
+            ui.select(card);
             ui.menu = None;
         }
         if let Some(id) = card {
@@ -144,7 +144,7 @@ impl Workspace {
 
     pub(crate) fn board_select(&mut self, pane: PaneId, id: CardId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.board_mut(pane) else { return };
-        b.ui.selected = Some(id);
+        b.ui.select(Some(id));
         b.ui.menu = None;
         let focus = b.focus.clone();
         window.focus(&focus);
@@ -196,7 +196,7 @@ impl Workspace {
         }
         if let Some(ui) = self.board_ui_mut(pane) {
             if let BoardMenu::Station { id, .. } = menu {
-                ui.selected = Some(id);
+                ui.select(Some(id));
             }
             ui.menu = Some(menu.clone());
             cx.notify();
@@ -507,7 +507,7 @@ impl Workspace {
                         ws.board_cancel_add_project(pane, window, cx);
                         if let Some(ui) = ws.board_ui_mut(pane) {
                             ui.filter = crate::board::v2_model::Filter::Project(applied.project);
-                            ui.selected = applied.ids.first().copied();
+                            ui.select(applied.ids.first().copied());
                         }
                     }
                     Err(e) => {
@@ -625,13 +625,15 @@ pub(crate) fn ensure_recap_commits(b: &BoardPane, cx: &mut Context<Workspace>) {
     let Some(d) = b.selected_detail(cx) else { return };
     let id = d.card.id;
     let status = d.siblings.get(d.position.0.wrapping_sub(1)).map(|s| s.1).or(d.card.status);
-    if status != Some(Status::Done) || b.recap_commits.borrow().contains_key(&id) {
+    if status != Some(Status::Done) {
         return;
     }
-    let Some(w) = crate::board::recap_model::station_window(&d) else { return };
-    b.recap_commits.borrow_mut().insert(id, Vec::new());
-    let secs = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let (from, to, dir) = (secs(w.from), secs(w.to), d.project.path.clone());
+    let Some(window) = recap_window(&d) else { return };
+    if crate::board::cached_commits(b.recap_commits.borrow().get(&id), window).is_some() {
+        return;
+    }
+    b.recap_commits.borrow_mut().insert(id, (window, Vec::new()));
+    let ((from, to), dir) = (window, d.project.path.clone());
     let cache = b.recap_commits.clone();
     let job = cx.background_executor().spawn(async move { git_commits(&dir, from, to) });
     cx.spawn(async move |ws, cx| {
@@ -639,14 +641,21 @@ pub(crate) fn ensure_recap_commits(b: &BoardPane, cx: &mut Context<Workspace>) {
         if commits.is_empty() {
             return;
         }
-        cache.borrow_mut().insert(id, commits);
+        cache.borrow_mut().insert(id, (window, commits));
         let _ = ws.update(cx, |_, cx| cx.notify());
     })
     .detach();
 }
 
+/// The station window in unix seconds (the commit cache's key beside the card).
+fn recap_window(d: &gilvt_board::CardDetail) -> Option<(u64, u64)> {
+    let w = crate::board::recap_model::station_window(d)?;
+    let secs = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    Some((secs(w.from), secs(w.to)))
+}
+
 /// 「abc1234 subject」 per commit in `dir` between the two unix times; empty outside a repository or on error.
-fn git_commits(dir: &std::path::Path, from: u64, to: u64) -> Vec<String> {
+pub(crate) fn git_commits(dir: &std::path::Path, from: u64, to: u64) -> Vec<String> {
     let out = std::process::Command::new("git")
         .arg("-C")
         .arg(dir)
@@ -711,7 +720,9 @@ impl Workspace {
         };
         let cards = |r: &SessionRef| agents.map(|a| session_cards(a, r)).unwrap_or_default();
         let diff = |r: &am::CardRange| agents.and_then(|a| a.recorder().diff(&r.repo_root, &r.before, &r.after));
-        let commits = b.recap_commits.borrow().get(&card).cloned().unwrap_or_default();
+        let commits = recap_window(&d)
+            .and_then(|w| crate::board::cached_commits(b.recap_commits.borrow().get(&card), w).map(<[String]>::to_vec))
+            .unwrap_or_default();
         Some((detail_model::build(&d, &live, &cards, &diff, &commits), d.missing))
     }
 
@@ -762,12 +773,8 @@ impl Workspace {
     /// A recap prompt clicked: shown in full / clamped again (a newly selected station starts collapsed).
     pub(crate) fn board_toggle_recap_prompt(&mut self, board: PaneId, prompt: usize, cx: &mut Context<Self>) {
         let Some(b) = self.board_mut(board) else { return };
-        if b.recap_open_card != b.ui.selected {
-            b.recap_open.clear();
-            b.recap_open_card = b.ui.selected;
-        }
-        if !b.recap_open.remove(&prompt) {
-            b.recap_open.insert(prompt);
+        if !b.ui.recap_open.remove(&prompt) {
+            b.ui.recap_open.insert(prompt);
         }
         cx.notify();
     }
@@ -898,5 +905,28 @@ fn board_error_anywhere(board: PaneId, e: String, cx: &mut App) {
                 cx.notify();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::git_commits;
+    use std::process::Command;
+
+    #[test]
+    fn git_commits_in_window_and_outside_a_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str], date: &str| {
+            let ok = Command::new("git").arg("-C").arg(dir.path()).args(args).env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t").env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@t").status().unwrap().success();
+            assert!(ok, "{args:?}");
+        };
+        git(&["init", "-q"], "@1700001000 +0000");
+        git(&["commit", "-q", "--allow-empty", "-m", "before"], "@1700001000 +0000");
+        git(&["commit", "-q", "--allow-empty", "-m", "inside"], "@1700002000 +0000");
+        let got = git_commits(dir.path(), 1700001500, 1700002500);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].ends_with(" inside"), "{got:?}");
+        let plain = tempfile::tempdir().unwrap();
+        assert!(git_commits(plain.path(), 0, u32::MAX as u64).is_empty());
     }
 }

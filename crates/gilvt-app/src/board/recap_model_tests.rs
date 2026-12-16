@@ -140,3 +140,36 @@ fn facts_count_sessions_and_files() {
     assert_eq!(r.facts.files, 1);
     assert_eq!(r.facts.took, Some(Duration::from_secs(150)));
 }
+
+#[test]
+fn inline_marks_bold_and_code() {
+    let (text, marks) = inline_marks("跑了 `cargo test`，**全部**通过");
+    assert_eq!(text, "跑了 cargo test，全部通过");
+    assert_eq!(marks, vec![(text.find("cargo").unwrap()..text.find("，").unwrap(), Mark::Code), (text.find("全部").unwrap()..text.find("通过").unwrap(), Mark::Bold)]);
+    // An unclosed marker stays as typed.
+    assert_eq!(inline_marks("a ** b `c"), ("a ** b `c".to_string(), vec![]));
+}
+
+#[test]
+fn list_items() {
+    assert_eq!(list_item("- a"), Some(("•".to_string(), "a")));
+    assert_eq!(list_item("12. b"), Some(("12.".to_string(), "b")));
+    assert_eq!(list_item("12.b"), None);
+    assert_eq!(list_item("plain"), None);
+}
+
+#[test]
+fn prompt_clamped_estimate() {
+    assert!(!prompt_clamped("短消息", 300.));
+    assert!(prompt_clamped("a\nb\nc", 300.));
+    assert!(prompt_clamped(&"写".repeat(60), 300.), "60 CJK chars at 12px are over two 300px lines");
+    assert!(!prompt_clamped(&"x".repeat(60), 300.), "60 ASCII chars fit in two lines");
+}
+
+#[test]
+fn commit_cache_follows_the_window() {
+    let cached = ((100, 200), vec!["abc x".to_string()]);
+    assert_eq!(crate::board::cached_commits(Some(&cached), (100, 200)), Some(&["abc x".to_string()][..]));
+    assert_eq!(crate::board::cached_commits(Some(&cached), (100, 500)), None, "reopened and done again: refetch");
+    assert_eq!(crate::board::cached_commits(None, (100, 200)), None);
+}

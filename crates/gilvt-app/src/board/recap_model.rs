@@ -194,3 +194,52 @@ pub fn build_recap(d: &CardDetail, cards: &[(SessionRef, Vec<ArtCard>)], diff: D
         facts: Facts { took, sessions: linked.len(), commits: commits.to_vec(), files },
     }
 }
+
+/// An inline style in a conclusion line.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mark {
+    Bold,
+    Code,
+}
+
+/// `line` without its `**bold**` / `` `code` `` markers, with the byte ranges they covered (an unclosed marker
+/// stays as typed). The panel's own small Markdown: the app's renderer is the full preview's.
+pub fn inline_marks(line: &str) -> (String, Vec<(std::ops::Range<usize>, Mark)>) {
+    let (mut out, mut marks, mut rest) = (String::new(), Vec::new(), line);
+    loop {
+        let next = [("`", Mark::Code), ("**", Mark::Bold)].into_iter().filter_map(|(m, k)| rest.find(m).map(|i| (i, m, k))).min_by_key(|x| x.0);
+        let Some((i, m, kind)) = next else { break };
+        let after = &rest[i + m.len()..];
+        let Some(end) = after.find(m).filter(|e| *e > 0) else { break };
+        out.push_str(&rest[..i]);
+        let start = out.len();
+        out.push_str(&after[..end]);
+        marks.push((start..out.len(), kind));
+        rest = &after[end + m.len()..];
+    }
+    out.push_str(rest);
+    (out, marks)
+}
+
+/// A list line's marker (「•」 for `- ` / `* `, `n.` for a numbered item) and its text.
+pub fn list_item(line: &str) -> Option<(String, &str)> {
+    if let Some(rest) = line.strip_prefix("- ").or_else(|| line.strip_prefix("* ")) {
+        return Some(("•".into(), rest));
+    }
+    let digits = line.bytes().take_while(u8::is_ascii_digit).count();
+    let rest = line[digits..].strip_prefix(". ").filter(|_| digits > 0)?;
+    Some((line[..digits + 1].to_string(), rest))
+}
+
+/// Whether a prompt is longer than two lines `width` px wide at 12px (an estimate: wide characters 12px,
+/// others 7px), so the panel clamps it and shows the 「展开」 cue.
+pub fn prompt_clamped(text: &str, width: f32) -> bool {
+    let lines: usize = text
+        .lines()
+        .map(|l| {
+            let w: f32 = l.chars().map(|c| if (c as u32) < 0x1100 { 7. } else { 12. }).sum();
+            ((w / width).ceil() as usize).max(1)
+        })
+        .sum();
+    lines > 2
+}

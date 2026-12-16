@@ -11,7 +11,7 @@ use gilvt_board::{SessionRef, Status};
 use gpui::{div, prelude::*, px, AnyElement, Context, FontWeight, Hsla, SharedString};
 
 use super::detail_model::{event_label, Detail, DetailBody, LiveSession, TellAgent};
-use super::recap_model::{Facts, RecapOutput};
+use super::recap_model::{inline_marks, list_item, prompt_clamped, Facts, Mark, RecapOutput};
 use super::{BoardPane, Editing};
 use crate::debug_state::rects::{self, RectId};
 use crate::pane_tree::PaneId;
@@ -129,21 +129,37 @@ fn facts_line(f: &Facts) -> String {
     }
 }
 
-/// The conclusion as written: one row per line (blank lines kept as space), a `- ` / `* ` bullet as 「•」 with
-/// a hanging indent, `#` headings bold. Not a full Markdown renderer (the app has only the preview's).
+/// The conclusion as written: one row per line (blank lines kept as space), `- ` / `* ` / `1. ` items with a
+/// hanging marker, `#` headings bold, inline `**bold**` and `` `code` ``. The app's Markdown renderer is the
+/// full preview's (tied to its view), so this covers what the conclusion template uses.
 fn conclusion_text(c: &str, k: &K) -> gpui::Div {
+    let code_bg = Hsla { a: 0.6, ..k.raised };
+    let styled = |line: &str, bold: bool| {
+        let (text, marks) = inline_marks(line);
+        let runs: Vec<(std::ops::Range<usize>, gpui::HighlightStyle)> = marks
+            .into_iter()
+            .map(|(r, m)| {
+                let h = match m {
+                    Mark::Bold => gpui::HighlightStyle { font_weight: Some(FontWeight::BOLD), ..Default::default() },
+                    Mark::Code => gpui::HighlightStyle { background_color: Some(code_bg), color: Some(k.text), ..Default::default() },
+                };
+                (r, h)
+            })
+            .collect();
+        div().min_w_0().when(bold, |d| d.font_weight(FontWeight::SEMIBOLD)).child(gpui::StyledText::new(text).with_highlights(runs))
+    };
     let mut col = div().flex().flex_col().gap(px(2.)).min_w_0().text_color(k.text);
     for line in c.lines() {
         let trimmed = line.trim_start();
         let indent = (line.len() - trimmed.len()) as f32 * 4.;
-        let row = if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
-            div().flex().min_w_0().gap(px(6.)).pl(px(indent)).child(div().flex_none().text_color(k.dim).child("•")).child(div().flex_1().min_w_0().child(rest.to_string()))
+        let row = if let Some((marker, rest)) = list_item(trimmed) {
+            div().flex().min_w_0().gap(px(6.)).pl(px(indent)).child(div().flex_none().text_color(k.dim).child(marker)).child(styled(rest, false).flex_1())
         } else if let Some(rest) = trimmed.strip_prefix('#') {
-            div().min_w_0().pt_1().font_weight(FontWeight::SEMIBOLD).child(rest.trim_start_matches('#').trim().to_string())
+            styled(rest.trim_start_matches('#').trim(), true).pt_1()
         } else if trimmed.is_empty() {
             div().h(px(6.))
         } else {
-            div().min_w_0().pl(px(indent)).child(trimmed.to_string())
+            styled(trimmed, false).pl(px(indent))
         };
         col = col.child(row);
     }
@@ -324,30 +340,27 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
             if recap.prompts.is_empty() {
                 input = input.child(div().min_w_0().text_color(k.faint).child(t("这一站没有记录到消息", "No messages recorded for this station")));
             }
-            let open = if b.recap_open_card == Some(id) { b.recap_open.clone() } else { Default::default() };
             for (i, p) in recap.prompts.iter().enumerate() {
-                let full = open.contains(&i);
+                let full = b.ui.recap_open.contains(&i);
+                // The section's text width: the panel less its padding and the section's.
+                let long = prompt_clamped(&p.text, WIDTH - 24. - 22.);
                 let when = crate::inspector::timeline_model::local_clock(p.at, false);
-                input = input.child(
-                    div()
-                        .id(("board-recap-prompt", i))
-                        .flex()
-                        .flex_col()
-                        .min_w_0()
-                        .gap(px(2.))
-                        .text_size(px(12.))
+                let mut row = div()
+                    .id(("board-recap-prompt", i))
+                    .flex()
+                    .flex_col()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .text_size(px(12.))
+                    .child(div().text_size(px(11.)).text_color(k.faint).child(when))
+                    .child(div().min_w_0().text_color(k.text).line_height(px(17.)).when(long && !full, |d| d.max_h(px(34.)).overflow_hidden()).child(p.text.clone()));
+                if long {
+                    row = row
                         .cursor_pointer()
-                        .child(div().text_size(px(11.)).text_color(k.faint).child(when))
-                        .child(
-                            div()
-                                .min_w_0()
-                                .text_color(k.text)
-                                .line_height(px(17.))
-                                .when(!full, |d| d.max_h(px(34.)).overflow_hidden())
-                                .child(p.text.clone()),
-                        )
-                        .on_click(cx.listener(move |ws, _, _, cx| ws.board_toggle_recap_prompt(pane, i, cx))),
-                );
+                        .child(div().text_size(px(11.)).text_color(k.accent).child(if full { t("收起", "Collapse") } else { t("… 展开", "… Expand") }))
+                        .on_click(cx.listener(move |ws, _, _, cx| ws.board_toggle_recap_prompt(pane, i, cx)));
+                }
+                input = input.child(row);
             }
             s = s.child(input);
 
