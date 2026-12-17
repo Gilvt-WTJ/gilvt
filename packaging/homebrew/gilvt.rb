@@ -1,6 +1,6 @@
 cask "gilvt" do
-  version "0.7.0"
-  sha256 "3a9c766cd286b83f34b5ee992fa3205366c322ed4b2d0c05047584f583a2c5c9"
+  version "0.10.0"
+  sha256 "1310a5569dfbb6005a13665cf9daeb4c1bc85c5a4cfafe578076cef4e209146e"
 
   url "https://github.com/Gilvt-WTJ/gilvt/releases/download/v#{version}/Gilvt-#{version}.dmg"
   name "gilvt"
