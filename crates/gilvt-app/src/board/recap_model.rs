@@ -145,15 +145,21 @@ fn merge(outputs: Vec<RecapOutput>) -> RecapOutput {
 pub fn build_recap(d: &CardDetail, cards: &[(SessionRef, Vec<ArtCard>)], diff: DiffFn, commits: &[String]) -> Recap {
     let window = station_window(d);
     let slack = Duration::from_millis(SAME_TURN_SLACK_MS);
-    let in_window = |c: &ArtCard| match (window, c.started_at) {
-        (None, _) => true,
-        (Some(w), Some(at)) => at >= w.from.checked_sub(slack).unwrap_or(UNIX_EPOCH) && at <= w.to,
-        (Some(_), None) => false,
-    };
+    // The board's times are whole seconds, the cards' milliseconds: a card that started before the end of the
+    // `started` second may be the turn that ran `gilvt board start` (it began just before), but only the latest
+    // such card is — an earlier one is the previous station's turn. Cards from the next second on, up to the
+    // `done` second, are this station's follow-ups.
+    fn pick<'a>(cs: &'a [ArtCard], window: Option<Window>, slack: Duration) -> Vec<&'a ArtCard> {
+        let Some(w) = window else { return cs.iter().collect() };
+        let lead_from = w.from.checked_sub(slack).unwrap_or(UNIX_EPOCH);
+        let body_from = w.from + Duration::from_secs(1);
+        let lead = cs.iter().filter(|c| c.started_at.is_some_and(|at| at >= lead_from && at < body_from)).max_by_key(|c| c.started_at);
+        lead.into_iter().chain(cs.iter().filter(|c| c.started_at.is_some_and(|at| at >= body_from && at <= w.to))).collect()
+    }
     let picked: Vec<Vec<&ArtCard>> = cards
         .iter()
         .map(|(_, cs)| {
-            let mut v: Vec<&ArtCard> = cs.iter().filter(|c| in_window(c)).collect();
+            let mut v = pick(cs, window, slack);
             v.sort_by_key(|c| c.started_at);
             v
         })

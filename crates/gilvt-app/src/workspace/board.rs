@@ -18,6 +18,8 @@ use crate::sidebar::rename::{RenameEvent, RenameField};
 
 /// Longest path the 「＋ 添加项目」 directory input keeps (macOS PATH_MAX).
 const PATH_MAX_CHARS: usize = 1024;
+/// Longest text a wrapping board field (new task / station, notes) keeps.
+const WRAP_MAX_CHARS: usize = 4000;
 
 impl Workspace {
     /// This window's board pane.
@@ -339,7 +341,12 @@ impl Workspace {
         let notes = matches!(editing, Editing::Notes(_));
         let field = cx.new(|cx| {
             let mut f = RenameField::with_placeholder(&current, placeholder, window, cx);
-            f.set_wrap(matches!(editing, Editing::AddStation { .. } | Editing::AddTask { .. } | Editing::Notes(_)));
+            let wraps = matches!(editing, Editing::AddStation { .. } | Editing::AddTask { .. } | Editing::Notes(_));
+            f.set_wrap(wraps);
+            if wraps {
+                // A wrapping field shows all it holds, so it keeps long titles and notes whole (AK42).
+                f.set_max_chars(WRAP_MAX_CHARS);
+            }
             if notes {
                 f.deselect();
             }

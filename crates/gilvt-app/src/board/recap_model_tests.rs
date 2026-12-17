@@ -187,3 +187,21 @@ fn commit_cache_follows_the_window() {
     assert_eq!(crate::board::cached_commits(Some(&cached), (100, 500)), None, "reopened and done again: refetch");
     assert_eq!(crate::board::cached_commits(None, (100, 200)), None);
 }
+
+#[test]
+fn back_to_back_stations_split_turns_within_a_second() {
+    // One session: turn 1 (10.9 s) does station A (started 10, done 11), turn 2 (11.7 s) does B (started 11, done 12).
+    let at = |ms: u64| Some(UNIX_EPOCH + Duration::from_millis(ms));
+    let mut t1 = task(1, 0, "继续看板 #2", "a.txt", None);
+    t1.started_at = at(10_900);
+    let mut t2 = task(2, 0, "接着做下一站", "b.txt", None);
+    t2.started_at = at(11_700);
+    let cards = vec![(sref("s1"), vec![t1, t2])];
+    let a = detail(vec![ev(10, "started"), ev(11, "done")], vec![link("s1", "started", 10)]);
+    let b = detail(vec![ev(11, "started"), ev(12, "done")], vec![link("s1", "started", 11)]);
+    let texts = |r: &Recap| r.prompts.iter().map(|p| p.text.clone()).collect::<Vec<_>>();
+    assert_eq!(texts(&build_recap(&a, &cards, &no_diff, &[])), ["继续看板 #2"]);
+    let rb = build_recap(&b, &cards, &no_diff, &[]);
+    assert_eq!(texts(&rb), ["接着做下一站"]);
+    assert_eq!(paths(&rb.output), ["b.txt"]);
+}
