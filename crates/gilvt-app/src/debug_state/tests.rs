@@ -1045,7 +1045,7 @@ fn board_debug() -> BoardDebug {
         }],
         detail: Some(BoardDetailDebug {
             id: 5,
-            kind: "doing",
+            kind: "done",
             rect: r(3.0),
             live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None, rect_send_notes: r(23.0) }],
             gone: vec![BoardGoneDebug { agent: "codex".into(), session_id: "s0".into(), rect_resume: r(24.0) }],
@@ -1136,7 +1136,7 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["rect"], json!([17.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["projects"][0]["lines"][0]["rect_name"], json!([16.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["menu"], json!({"kind": "project", "id": 2, "items": [{"id": 7, "label": "从看板移除…", "rect": [18.0, 10.0, 20.0, 10.0]}]}));
-    assert_eq!(b["detail"]["kind"], "doing");
+    assert_eq!(b["detail"]["kind"], "done");
     assert_eq!(b["detail"]["notes_pending"], true);
     assert_eq!(b["detail"]["buttons"]["tell_agent"], json!(null));
     assert_eq!(b["detail"]["live"][0]["rect_send_notes"], json!([23.0, 10.0, 20.0, 10.0]));

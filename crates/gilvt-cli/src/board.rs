@@ -32,7 +32,7 @@ pub const HELP: &str = "\
   add [--task] [--under <任务id>] [--note <备注>] <标题>   添加；标题为 - 时从标准输入读，一行一个
   start <id>                               开始（进行中）
   done <id> [--note <结论> | --note -]     完成（--note - 从标准输入读多行结论）
-  drop <id> [--note <原因>]                放弃
+  drop <id> [--note <原因> | --note -]     放弃（--note - 从标准输入读多行原因）
   reopen <id>                              重新打开（待做）
   note <id> <文字>                         追加备注
   rename <id> <标题>                       改标题

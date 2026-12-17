@@ -126,10 +126,24 @@ fn no_window_is_whole_session() {
     let d = detail(Vec::new(), Vec::new());
     let r = build_recap(&d, &two_cards(), &no_diff, &["abc1234 fix".to_string()]);
     assert!(station_window(&d).is_none());
-    assert_eq!(r.output, RecapOutput::WholeSession(match &r.output { RecapOutput::WholeSession(f) => f.clone(), _ => panic!() }));
+    assert!(matches!(r.output, RecapOutput::WholeSession(_)));
     assert_eq!(paths(&r.output), ["a.txt", "b.txt"]);
     assert_eq!(r.facts.commits, ["abc1234 fix"]);
     assert_eq!(r.facts.took, None);
+}
+
+#[test]
+fn two_sessions_merge_files_by_path() {
+    let d = detail(vec![ev(50, "started"), ev(400, "done")], vec![link("s1", "started", 50), link("s2", "started", 60)]);
+    let mut c1 = task(1, 100, "do A", "a.txt", Some(range("t0", "t1")));
+    c1.files = vec![file("a.txt", 1, 0)];
+    let mut c2 = task(2, 200, "do B", "a.txt", Some(range("u0", "u1")));
+    c2.files = vec![file("a.txt", 2, 1)];
+    let cards = vec![(sref("s1"), vec![c1]), (sref("s2"), vec![c2])];
+    let r = build_recap(&d, &cards, &no_diff, &[]);
+    let RecapOutput::Files { files, range, .. } = &r.output else { panic!() };
+    assert_eq!((files.len(), files[0].path.as_str(), files[0].added, files[0].removed), (1, "a.txt", 3, 1));
+    assert!(range.is_none());
 }
 
 #[test]
