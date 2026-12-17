@@ -7,6 +7,8 @@ breaking changes; they are called out under **Changed**.
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-17
+
 ### Changed
 
 - 项目看板：Agent 写结论的约定改为四段（做了什么 / 关键决定及原因 / 怎么验证的 / 遗留问题），`gilvt board done <id> --note -` 从标准输入读多行结论（`drop` 同样支持）；CLI 帮助、CLAUDE.md 片段、SessionStart 提示和「新建 Agent 开始做」的提示词都按这个模板写。
@@ -210,7 +212,8 @@ First public release.
   downloads, and installs when you quit gilvt, so running agents are never interrupted; "Check for
   Updates…" in the app menu, and `[update] mode = "download" | "check" | "off"` in `config.toml`.
 
-[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.9.0...main
+[Unreleased]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.10.0...main
+[0.10.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.9.0...v0.10.0
 [0.9.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.7.0...v0.8.0
 [0.7.0]: https://github.com/Gilvt-WTJ/gilvt/compare/v0.6.0...v0.7.0
