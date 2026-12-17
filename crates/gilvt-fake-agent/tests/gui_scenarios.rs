@@ -452,6 +452,33 @@ fn board_continue_shows_then_starts_the_card_named_in_the_prompt() {
 }
 
 #[test]
+fn board_two_stations_starts_writes_and_finishes_two_cards_in_one_session() {
+    let setup = common::Setup::new();
+    let (stub, log) = stub_gilvt(setup.dir.path(), &setup.cwd);
+    let s = with_stub(builtin("board-two-stations"), &stub);
+    let cwd = setup.cwd.clone();
+    // The second station's id comes from `next-station` in the cwd, as the GUI case writes it.
+    std::fs::write(cwd.join("next-station"), "9\n").unwrap();
+    let r = common::run_in(setup, &s, vec![], Opts { prompt: Some("继续看板 #7".into()), ..Opts::default() });
+    ends_idle(&r);
+    let conclusion = |file: &str, why: &str| format!("做了什么/写了 {file}/关键决定（及原因）/{why}/怎么验证的/cat {file}/遗留问题/无/");
+    assert_eq!(
+        calls(&log, &cwd),
+        [
+            "board start 7|".to_string(),
+            format!("board done 7 --note -|{}", conclusion("a.txt", "只改一个文件，范围最小")),
+            "board start 9|".to_string(),
+            format!("board done 9 --note -|{}", conclusion("b.txt", "和第一站分开提交")),
+        ],
+        "both stations finish with a four-part conclusion on stdin"
+    );
+    let tl = r.timeline();
+    assert_eq!(tl.turns().iter().map(|t| t.prompt.as_str()).collect::<Vec<_>>(), ["继续看板 #7", "接着做下一站（next-station 里的站）"]);
+    assert_eq!(read(&r, "a.txt").as_deref(), Some("station one\n"));
+    assert_eq!(read(&r, "b.txt").as_deref(), Some("station two\n"));
+}
+
+#[test]
 fn exec_steps_run_in_cwd_with_env() {
     let text = r#"
 [[step]]

@@ -227,10 +227,29 @@ pub enum RectId {
     BoardDetailMarkDoing,
     /// Its 「重新打开」.
     BoardDetailReopen,
-    /// Its 「打开会话回看」 (done stations).
+    /// Its 「查看完整会话 →」 (done stations: the session-center review).
     BoardDetailReview,
+    /// A done station's recap 「输入」 section.
+    BoardRecapInput,
+    /// Its 「产出」 section.
+    BoardRecapOutput,
+    /// Its 「结论」 section.
+    BoardRecapConclusion,
+    BoardRecapConclusionText,
+    /// Its n-th changed file row.
+    BoardRecapFile(usize),
+    /// Its 「全部改动」.
+    BoardRecapAll,
     /// Its notes text (or the field while it is edited).
     BoardDetailNotes,
+    /// Its title line (`#id 标题`).
+    BoardDetailTitle,
+    /// Its 「经过」 section.
+    BoardDetailHistory,
+    /// A project's 「＋ 新任务」 (project id).
+    BoardAddTask(i64),
+    /// The inline 「＋ 新任务」 field while it is open (project id).
+    BoardAddTaskField(i64),
     /// 「跳到 pane」 of the n-th session card.
     BoardDetailJump(usize),
     /// 「过程检查器」 of the n-th session card.

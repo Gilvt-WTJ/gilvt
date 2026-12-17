@@ -2,19 +2,11 @@
 //! station. Pure: the live sessions and their changed files come in through closures (`workspace::board`
 //! reads them from `Agents`), so the tests need no app.
 
-use std::time::Duration;
-
 use gilvt_board::{CardDetail, CardId, SessionRef, Status};
 
+use crate::board::recap_model::{build_recap, Recap};
+use crate::inspector::artifacts_model::{ArtCard, DiffFn};
 use crate::pane_tree::PaneId;
-
-/// A changed file with its line counts (from the session's 产物).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct FileDelta {
-    pub path: String,
-    pub added: u32,
-    pub removed: u32,
-}
 
 /// One line of 「经过」.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -56,7 +48,8 @@ pub enum DetailBody {
     Doing { live: Vec<LiveSession>, gone: Vec<SessionRef> },
     /// `prev_open`: the nearest earlier station on the line not finished yet; `is_next`: none is.
     Todo { prev_open: Option<CardId>, is_next: bool },
-    Done { conclusion: Option<String>, took: Option<Duration>, files: Vec<FileDelta> },
+    /// The station's recap: its own prompts, changes and conclusion (spec 2026-12-16).
+    Done { recap: Recap },
     Dropped,
 }
 
@@ -123,8 +116,9 @@ fn finished(s: Status) -> bool {
     matches!(s, Status::Done | Status::Dropped)
 }
 
-/// The panel for `d`. `live`: the session's card while it is in a pane; `files`: the files it changed.
-pub fn build(d: &CardDetail, live: &dyn Fn(&SessionRef) -> Option<LiveSession>, files: &dyn Fn(&SessionRef) -> Vec<FileDelta>) -> Detail {
+/// The panel for `d`. `live`: the session's card while it is in a pane; `cards`: a session's 「产物」 task cards
+/// (oldest first); `diff`: the recorder's cached net diff; `commits`: the project's commits in the station window.
+pub fn build(d: &CardDetail, live: &dyn Fn(&SessionRef) -> Option<LiveSession>, cards: &dyn Fn(&SessionRef) -> Vec<ArtCard>, diff: DiffFn, commits: &[String]) -> Detail {
     let (i, n) = d.position;
     let status = d.siblings.get(i.wrapping_sub(1)).map(|s| s.1).or(d.card.status).unwrap_or(Status::Todo);
     // Each session that started or finished it once, in link order (the one that only created it, e.g. a
@@ -152,25 +146,8 @@ pub fn build(d: &CardDetail, live: &dyn Fn(&SessionRef) -> Option<LiveSession>, 
             DetailBody::Todo { prev_open, is_next: prev_open.is_none() }
         }
         Status::Done => {
-            let started = d.events.iter().find(|e| e.kind == "started").map(|e| e.at);
-            let done = d.events.iter().rev().find(|e| e.kind == "done").map(|e| e.at);
-            let took = match (started, done) {
-                (Some(a), Some(b)) if b >= a => Some(Duration::from_secs((b - a) as u64)),
-                _ => None,
-            };
-            let mut all: Vec<FileDelta> = Vec::new();
-            for s in sessions {
-                for f in files(s) {
-                    match all.iter_mut().find(|x| x.path == f.path) {
-                        Some(x) => {
-                            x.added += f.added;
-                            x.removed += f.removed;
-                        }
-                        None => all.push(f),
-                    }
-                }
-            }
-            DetailBody::Done { conclusion: d.conclusion.clone(), took, files: all }
+            let all: Vec<(SessionRef, Vec<ArtCard>)> = sessions.into_iter().map(|s| (s.clone(), cards(s))).collect();
+            DetailBody::Done { recap: build_recap(d, &all, diff, commits) }
         }
         Status::Dropped => DetailBody::Dropped,
     };
@@ -231,7 +208,7 @@ pub fn event_label(kind: &str) -> String {
 pub fn start_prompt(id: CardId, title: &str, task: Option<(CardId, &str)>) -> String {
     let task = task.map(|(tid, t)| format!("（任务 #{tid} {t}）")).unwrap_or_default();
     format!(
-        "继续看板 #{id}「{title}」{task}。先运行 `gilvt board show {id}` 查看要求，开始时 `gilvt board start {id}`，完成后 `gilvt board done {id} --note \"结论\"`。"
+        "继续看板 #{id}「{title}」{task}。先运行 `gilvt board show {id}` 查看要求，开始时 `gilvt board start {id}`，完成后用 `gilvt board done {id} --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     )
 }
 

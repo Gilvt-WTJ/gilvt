@@ -7,7 +7,9 @@ use gpui::{App, AppContext as _, Context, Focusable as _, PathPromptOptions, Pix
 
 use super::{PaneView, Tab, Workspace};
 use crate::agents::Agents;
-use crate::board::detail_model::{self, Detail, FileDelta, LiveSession};
+use crate::board::detail_model::{self, Detail, DetailBody, LiveSession};
+use crate::board::recap_model::{RecapFile, RecapOutput};
+use crate::inspector::artifacts_model::{self as am, ArtCard};
 use crate::board::line_model::AgentDot;
 use crate::board::pending::{Confirm, DeleteChoice, PendingDelete};
 use crate::board::{AddProjectFields, AddProjectForm, BoardMenu, BoardPane, BoardState, BoardUi, DragState, Editing};
@@ -16,6 +18,8 @@ use crate::sidebar::rename::{RenameEvent, RenameField};
 
 /// Longest path the 「＋ 添加项目」 directory input keeps (macOS PATH_MAX).
 const PATH_MAX_CHARS: usize = 1024;
+/// Longest text a wrapping board field (new task / station, notes) keeps.
+const WRAP_MAX_CHARS: usize = 4000;
 
 impl Workspace {
     /// This window's board pane.
@@ -78,7 +82,7 @@ impl Workspace {
         };
         if let Some(ui) = self.board_ui_mut(pane) {
             ui.filter = project.map_or(crate::board::v2_model::Filter::All, crate::board::v2_model::Filter::Project);
-            ui.selected = card;
+            ui.select(card);
             ui.menu = None;
         }
         if let Some(id) = card {
@@ -142,7 +146,7 @@ impl Workspace {
 
     pub(crate) fn board_select(&mut self, pane: PaneId, id: CardId, window: &mut Window, cx: &mut Context<Self>) {
         let Some(b) = self.board_mut(pane) else { return };
-        b.ui.selected = Some(id);
+        b.ui.select(Some(id));
         b.ui.menu = None;
         let focus = b.focus.clone();
         window.focus(&focus);
@@ -194,7 +198,7 @@ impl Workspace {
         }
         if let Some(ui) = self.board_ui_mut(pane) {
             if let BoardMenu::Station { id, .. } = menu {
-                ui.selected = Some(id);
+                ui.select(Some(id));
             }
             ui.menu = Some(menu.clone());
             cx.notify();
@@ -332,11 +336,17 @@ impl Workspace {
             Editing::AddStation { .. } => crate::i18n::text("新站点名，⏎ 添加", "New station, ⏎ to add"),
             Editing::AddTask { .. } => crate::i18n::text("新任务名，⏎ 添加", "New task, ⏎ to add"),
             Editing::RenameCard(_) | Editing::RenameProject(_) => crate::i18n::text("新名称，⏎ 保存", "New name, ⏎ to save"),
-            Editing::Notes(_) => crate::i18n::text("要做什么 / 定了什么", "What to do / what was decided"),
+            Editing::Notes(_) => crate::i18n::text("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到", "Requirements or decisions for the agent; agents read them with gilvt board"),
         };
         let notes = matches!(editing, Editing::Notes(_));
         let field = cx.new(|cx| {
             let mut f = RenameField::with_placeholder(&current, placeholder, window, cx);
+            let wraps = matches!(editing, Editing::AddStation { .. } | Editing::AddTask { .. } | Editing::Notes(_));
+            f.set_wrap(wraps);
+            if wraps {
+                // A wrapping field shows all it holds, so it keeps long titles and notes whole (AK42).
+                f.set_max_chars(WRAP_MAX_CHARS);
+            }
             if notes {
                 f.deselect();
             }
@@ -504,7 +514,7 @@ impl Workspace {
                         ws.board_cancel_add_project(pane, window, cx);
                         if let Some(ui) = ws.board_ui_mut(pane) {
                             ui.filter = crate::board::v2_model::Filter::Project(applied.project);
-                            ui.selected = applied.ids.first().copied();
+                            ui.select(applied.ids.first().copied());
                         }
                     }
                     Err(e) => {
@@ -610,26 +620,60 @@ pub(super) fn live_session<'a>(agents: &'a Agents, r: &SessionRef) -> Option<&'a
     agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id && s.pane.is_some() && s.is_live())
 }
 
-/// The files a session changed, from its 「产物」: the session net once computed, else every task card's
-/// files (line counts summed per file).
-fn session_files(agents: &Agents, r: &SessionRef) -> Vec<FileDelta> {
+/// A session's 「产物」 task cards (the recap picks those in the station window).
+fn session_cards(agents: &Agents, r: &SessionRef) -> Vec<ArtCard> {
     let Some(s) = agents.registry().sessions().find(|s| s.agent().name() == r.agent && s.session_id() == r.session_id) else { return Vec::new() };
-    let a = super::build_artifacts_for(agents, s);
-    let delta = |f: &crate::inspector::artifacts_model::FileRow| FileDelta { path: f.path.clone(), added: f.added, removed: f.removed };
-    if let Some(net) = a.net.as_ref().filter(|n| !n.computing && !n.files.is_empty()) {
-        return net.files.iter().map(delta).collect();
+    super::build_artifacts_for(agents, s).cards
+}
+
+/// Starts the `git log` of the selected done station's window once (in the background; the panel redraws when
+/// it is in). Never runs git itself, so the render path can call it.
+pub(crate) fn ensure_recap_commits(b: &BoardPane, cx: &mut Context<Workspace>) {
+    let Some(d) = b.selected_detail(cx) else { return };
+    let id = d.card.id;
+    let status = d.siblings.get(d.position.0.wrapping_sub(1)).map(|s| s.1).or(d.card.status);
+    if status != Some(Status::Done) {
+        return;
     }
-    let mut out: Vec<FileDelta> = Vec::new();
-    for f in a.cards.iter().rev().flat_map(|c| c.files.iter()) {
-        match out.iter_mut().find(|x| x.path == f.path) {
-            Some(x) => {
-                x.added += f.added;
-                x.removed += f.removed;
-            }
-            None => out.push(delta(f)),
+    let Some(window) = recap_window(&d) else { return };
+    if crate::board::cached_commits(b.recap_commits.borrow().get(&id), window).is_some() {
+        return;
+    }
+    b.recap_commits.borrow_mut().insert(id, (window, Vec::new()));
+    let ((from, to), dir) = (window, d.project.path.clone());
+    let cache = b.recap_commits.clone();
+    let job = cx.background_executor().spawn(async move { git_commits(&dir, from, to) });
+    cx.spawn(async move |ws, cx| {
+        let commits = job.await;
+        if commits.is_empty() {
+            return;
         }
+        cache.borrow_mut().insert(id, (window, commits));
+        let _ = ws.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+}
+
+/// The station window in unix seconds (the commit cache's key beside the card).
+fn recap_window(d: &gilvt_board::CardDetail) -> Option<(u64, u64)> {
+    let w = crate::board::recap_model::station_window(d)?;
+    let secs = |t: std::time::SystemTime| t.duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    Some((secs(w.from), secs(w.to)))
+}
+
+/// 「abc1234 subject」 per commit in `dir` between the two unix times; empty outside a repository or on error.
+pub(crate) fn git_commits(dir: &std::path::Path, from: u64, to: u64) -> Vec<String> {
+    let out = std::process::Command::new("git")
+        .arg("-C")
+        .arg(dir)
+        .args(["log", &format!("--since=@{from}"), &format!("--until=@{to}"), "--format=%h %s"])
+        .stdin(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .output();
+    match out {
+        Ok(o) if o.status.success() => String::from_utf8_lossy(&o.stdout).lines().filter(|l| !l.trim().is_empty()).map(str::to_string).collect(),
+        _ => Vec::new(),
     }
-    out
 }
 
 impl Workspace {
@@ -681,8 +725,65 @@ impl Workspace {
                 notes_pending: crate::board::notes_pending(card, r, cx),
             })
         };
-        let files = |r: &SessionRef| agents.map(|a| session_files(a, r)).unwrap_or_default();
-        Some((detail_model::build(&d, &live, &files), d.missing))
+        let cards = |r: &SessionRef| agents.map(|a| session_cards(a, r)).unwrap_or_default();
+        let diff = |r: &am::CardRange| agents.and_then(|a| a.recorder().diff(&r.repo_root, &r.before, &r.after));
+        let commits = recap_window(&d)
+            .and_then(|w| crate::board::cached_commits(b.recap_commits.borrow().get(&card), w).map(<[String]>::to_vec))
+            .unwrap_or_default();
+        Some((detail_model::build(&d, &live, &cards, &diff, &commits), d.missing))
+    }
+
+    /// The selected done station's recap files and their range (None: counted without one).
+    fn board_recap_files(&self, board: PaneId, window: &Window, cx: &App) -> Option<(Vec<RecapFile>, Option<am::CardRange>)> {
+        let PaneView::Board(b) = self.panes.get(&board)? else { return None };
+        let (d, _) = self.board_detail(b, window.window_handle().window_id(), cx)?;
+        let DetailBody::Done { recap } = d.body else { return None };
+        match recap.output {
+            RecapOutput::Files { files, range, .. } => Some((files, range)),
+            RecapOutput::WholeSession(files) => Some((files, None)),
+            RecapOutput::Computing => None,
+        }
+    }
+
+    /// A recap file row: Quick Look on it as the station left it (←/→ walk the recap's files); without a range,
+    /// the file as it is now.
+    pub(crate) fn board_open_recap_file(&mut self, board: PaneId, file: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let Some((files, range)) = self.board_recap_files(board, window, cx) else { return };
+        if files.is_empty() {
+            return;
+        }
+        let rows: Vec<am::FileRow> = files
+            .iter()
+            .map(|f| am::FileRow { path: f.path.clone(), abs: f.abs.clone(), status: 'M', added: f.added, removed: f.removed, binary: false, old_path: None })
+            .collect();
+        match range {
+            Some(range) => self.open_range_files(&range, &rows, file, window, cx),
+            None => {
+                let req = crate::preview_view::OpenRequest {
+                    sources: rows.iter().map(|f| crate::preview_view::Source::File(gilvt_agent::host::HostPath::local(f.abs.clone()))).collect(),
+                    index: file.min(rows.len() - 1),
+                    line: None,
+                    annotation: None,
+                    rev: None,
+                    turn: None,
+                };
+                self.open_preview(req, false, Some(board), window, cx);
+            }
+        }
+    }
+
+    /// 「全部改动」: Quick Look from the recap's first file.
+    pub(crate) fn board_open_recap_all(&mut self, board: PaneId, window: &mut Window, cx: &mut Context<Self>) {
+        self.board_open_recap_file(board, 0, window, cx);
+    }
+
+    /// A recap prompt clicked: shown in full / clamped again (a newly selected station starts collapsed).
+    pub(crate) fn board_toggle_recap_prompt(&mut self, board: PaneId, prompt: usize, cx: &mut Context<Self>) {
+        let Some(b) = self.board_mut(board) else { return };
+        if !b.ui.recap_open.remove(&prompt) {
+            b.ui.recap_open.insert(prompt);
+        }
+        cx.notify();
     }
 
     /// 「跳到 pane」: the pane's window and tab come to the front.
@@ -811,5 +912,28 @@ fn board_error_anywhere(board: PaneId, e: String, cx: &mut App) {
                 cx.notify();
             }
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::git_commits;
+    use std::process::Command;
+
+    #[test]
+    fn git_commits_in_window_and_outside_a_repo() {
+        let dir = tempfile::tempdir().unwrap();
+        let git = |args: &[&str], date: &str| {
+            let ok = Command::new("git").arg("-C").arg(dir.path()).args(args).env("GIT_AUTHOR_DATE", date).env("GIT_COMMITTER_DATE", date).env("GIT_AUTHOR_NAME", "t").env("GIT_AUTHOR_EMAIL", "t@t").env("GIT_COMMITTER_NAME", "t").env("GIT_COMMITTER_EMAIL", "t@t").status().unwrap().success();
+            assert!(ok, "{args:?}");
+        };
+        git(&["init", "-q"], "@1700001000 +0000");
+        git(&["commit", "-q", "--allow-empty", "-m", "before"], "@1700001000 +0000");
+        git(&["commit", "-q", "--allow-empty", "-m", "inside"], "@1700002000 +0000");
+        let got = git_commits(dir.path(), 1700001500, 1700002500);
+        assert_eq!(got.len(), 1, "{got:?}");
+        assert!(got[0].ends_with(" inside"), "{got:?}");
+        let plain = tempfile::tempdir().unwrap();
+        assert!(git_commits(plain.path(), 0, u32::MAX as u64).is_empty());
     }
 }

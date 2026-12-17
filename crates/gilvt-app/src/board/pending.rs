@@ -154,7 +154,7 @@ impl BoardUi {
     pub fn begin_pending(&mut self, new: PendingDelete, snap: &Snapshot) -> Option<Op> {
         let after = hide(snap, &new.op);
         if self.selected.is_some_and(|id| !has_card(&after, id)) {
-            self.selected = None;
+            self.select(None);
         }
         if matches!(self.filter, super::v2_model::Filter::Project(f) if !after.projects.iter().any(|p| p.id == f)) {
             self.filter = super::v2_model::Filter::All;

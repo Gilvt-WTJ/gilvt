@@ -52,6 +52,7 @@ use crate::terminal_view::{spawn_session, TerminalView, TerminalViewEvent};
 use crate::theme::{hsla, mix, AppSettings};
 
 pub(crate) use inspector::build_artifacts as build_artifacts_for;
+pub(crate) use board::ensure_recap_commits;
 pub use close::{quit_requested, CloseAction};
 pub use debug::WindowInfo;
 pub use pane_drag::DraggedPane;

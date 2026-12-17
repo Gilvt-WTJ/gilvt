@@ -431,7 +431,17 @@ codex_commands = ["codex"]              # 默认；[] 表示不包装；包装�
 ```bash
 gilvt board add --task "项目看板"           # 建任务
 printf 'a\nb\n' | gilvt board add --under 1 -   # 一行一个 change
-gilvt board start 2 / done 2 --note "结论" / drop / reopen / note / rename / move / rm / link
+gilvt board start 2 / drop / reopen / note / rename / move / rm / link
+gilvt board done 2 --note - <<'EOF'      # 结论走标准输入，四段
+## 做了什么
+...
+## 关键决定（及原因）
+...
+## 怎么验证的
+...
+## 遗留问题
+...
+EOF
 gilvt board list [--all] [--all-projects] [--json]   # 默认只列当前项目未完成的
 gilvt board show <id> / next / export [--project <目录>]
 ```

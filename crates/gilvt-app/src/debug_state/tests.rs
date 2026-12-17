@@ -1041,16 +1041,36 @@ fn board_debug() -> BoardDebug {
             name_source: "readme",
             tasks: vec![BoardTaskDebug { task: Some(3), title: "board".into(), rect: r(1.0), rect_toggle_done: r(19.0), expanded: true, unread: 1 }],
             done_tasks: BoardDoneTasksDebug { open: false, rect_toggle: r(20.0), items: vec![BoardDoneTaskDebug { task: 8, title: "旧任务".into(), rect: None }] },
+            rect_add_task: r(30.0),
         }],
         detail: Some(BoardDetailDebug {
             id: 5,
-            kind: "doing",
+            kind: "done",
             rect: r(3.0),
             live: vec![BoardLiveDebug { agent: "claude".into(), session_id: "s1".into(), pane: 4, waiting: true, rect_jump: r(4.0), rect_inspector: None, rect_send_notes: r(23.0) }],
             gone: vec![BoardGoneDebug { agent: "codex".into(), session_id: "s0".into(), rect_resume: r(24.0) }],
             buttons: BoardDetailButtons { start_new_agent: None, mark_doing: None, reopen: None, open_review: r(5.0), delete: None, tell_agent: None },
             notes_rect: r(6.0),
             notes_pending: true,
+            recap: Some(BoardRecapDebug {
+                prompts: vec!["先做 A".into(), "再做 B".into()],
+                files: vec![BoardRecapFileDebug { path: "src/a.rs".into(), added: 3, removed: 1, rect: r(26.0) }],
+                whole_session: false,
+                computing: false,
+                conclusion: Some("完成".into()),
+                commits: 2,
+                rect_input: r(27.0),
+                rect_output: r(28.0),
+                rect_conclusion: None,
+                rect_conclusion_text: None,
+                conclusion_wrapped: false,
+                rect_all: r(29.0),
+            }),
+            rect_title: r(31.0),
+            rect_history: None,
+            notes_title: "备注（Agent 可见）".into(),
+            notes_hint: Some("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到".into()),
+            title_wrapped: true,
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
@@ -1062,7 +1082,27 @@ fn board_debug() -> BoardDebug {
         unread: 1,
         rect_mark_all_read: r(22.0),
         columns: 2,
+        add_task: Some(BoardAddTaskDebug { project: "/p/gilvt".into(), text: "一个很长的任务名".into(), rect: r(32.0), full_row: true }),
     }
+}
+
+#[test]
+fn wraps_compares_height_with_one_line() {
+    assert!(!wraps(None, 15.0));
+    assert!(!wraps(Some([0.0, 0.0, 316.0, 20.0]), 15.0), "one 15-pt line");
+    assert!(wraps(Some([0.0, 0.0, 316.0, 40.0]), 15.0), "two 15-pt lines");
+    assert!(!wraps(Some([0.0, 0.0, 316.0, 16.0]), 12.0));
+    assert!(wraps(Some([0.0, 0.0, 316.0, 32.0]), 12.0));
+}
+
+#[test]
+fn spans_row_needs_the_heading_x_and_width() {
+    let head = Some([24.0, 100.0, 800.0, 20.0]);
+    assert!(spans_row(Some([24.0, 130.0, 800.5, 24.0]), head));
+    assert!(!spans_row(Some([24.0, 130.0, 180.0, 24.0]), head), "a 180-pt field squeezed into the head");
+    assert!(!spans_row(Some([300.0, 130.0, 524.0, 24.0]), head));
+    assert!(!spans_row(None, head));
+    assert!(!spans_row(Some([24.0, 130.0, 800.0, 24.0]), None));
 }
 
 #[test]
@@ -1083,6 +1123,12 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["tasks"][0], json!({"task": 3, "title": "board", "rect": [1.0, 10.0, 20.0, 10.0], "rect_toggle_done": [19.0, 10.0, 20.0, 10.0], "expanded": true, "unread": 1}));
     assert_eq!(b["projects"][0]["done_tasks"], json!({"open": false, "rect_toggle": [20.0, 10.0, 20.0, 10.0], "items": [{"task": 8, "title": "旧任务", "rect": null}]}));
     assert_eq!(b["doing"][0], json!({"station": 5, "project": "/p/gilvt", "task": 3, "title": "写测试", "rect": [21.0, 10.0, 20.0, 10.0], "rect_jump": null, "rect_resume": [25.0, 10.0, 20.0, 10.0]}));
+    assert_eq!(b["detail"]["recap"], json!({
+        "prompts": ["先做 A", "再做 B"],
+        "files": [{"path": "src/a.rs", "added": 3, "removed": 1, "rect": [26.0, 10.0, 20.0, 10.0]}],
+        "whole_session": false, "computing": false, "conclusion": "完成", "commits": 2,
+        "rect_input": [27.0, 10.0, 20.0, 10.0], "rect_output": [28.0, 10.0, 20.0, 10.0], "rect_conclusion": null, "rect_conclusion_text": null, "conclusion_wrapped": false, "rect_all": [29.0, 10.0, 20.0, 10.0]
+    }));
     assert_eq!(b["detail"]["gone"], json!([{"agent": "codex", "session_id": "s0", "rect_resume": [24.0, 10.0, 20.0, 10.0]}]));
     assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
     assert_eq!(b["confirm"], json!({"kind": "task", "id": 3, "rect_yes": [13.0, 10.0, 20.0, 10.0], "rect_task_only": [14.0, 10.0, 20.0, 10.0], "rect_no": null}));
@@ -1090,13 +1136,20 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["projects"][0]["rect"], json!([17.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["projects"][0]["lines"][0]["rect_name"], json!([16.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["menu"], json!({"kind": "project", "id": 2, "items": [{"id": 7, "label": "从看板移除…", "rect": [18.0, 10.0, 20.0, 10.0]}]}));
-    assert_eq!(b["detail"]["kind"], "doing");
+    assert_eq!(b["detail"]["kind"], "done");
     assert_eq!(b["detail"]["notes_pending"], true);
     assert_eq!(b["detail"]["buttons"]["tell_agent"], json!(null));
     assert_eq!(b["detail"]["live"][0]["rect_send_notes"], json!([23.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["detail"]["live"][0], json!({"agent": "claude", "session_id": "s1", "pane": 4, "waiting": true, "rect_jump": [4.0, 10.0, 20.0, 10.0], "rect_inspector": null, "rect_send_notes": [23.0, 10.0, 20.0, 10.0]}));
     assert_eq!(b["detail"]["buttons"], json!({"start_new_agent": null, "mark_doing": null, "reopen": null, "open_review": [5.0, 10.0, 20.0, 10.0], "delete": null, "tell_agent": null}));
     assert_eq!(b["detail"]["notes_rect"], json!([6.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["detail"]["rect_title"], json!([31.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["detail"]["rect_history"], json!(null));
+    assert_eq!(b["detail"]["notes_title"], "备注（Agent 可见）");
+    assert_eq!(b["detail"]["notes_hint"], "写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到");
+    assert_eq!(b["detail"]["title_wrapped"], true);
+    assert_eq!(b["projects"][0]["rect_add_task"], json!([30.0, 10.0, 20.0, 10.0]));
+    assert_eq!(b["add_task"], json!({"project": "/p/gilvt", "text": "一个很长的任务名", "rect": [32.0, 10.0, 20.0, 10.0], "full_row": true}));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["chips"][0], json!({ "kind": "dropped", "project": null, "active": true, "rect": [8.0, 10.0, 20.0, 10.0] }));
     assert_eq!(b["chips"][1], json!({ "kind": "add_project", "project": null, "active": false, "rect": [9.0, 10.0, 20.0, 10.0] }));

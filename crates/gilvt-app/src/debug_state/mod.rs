@@ -305,6 +305,8 @@ pub struct BoardDebug {
     pub rect_mark_all_read: Option<Rect4>,
     /// Task-card columns the page is laid out in (1 / 2 / 3, from the page width of the last frame).
     pub columns: usize,
+    /// The open 「＋ 新任务」 field; null while none is open.
+    pub add_task: Option<BoardAddTaskDebug>,
 }
 
 /// `windows[].board.doing[]`.
@@ -444,6 +446,8 @@ pub struct BoardProjectDebug {
     pub tasks: Vec<BoardTaskDebug>,
     /// 「已完成的任务」.
     pub done_tasks: BoardDoneTasksDebug,
+    /// 「＋ 新任务」 in the heading; null while its field is open.
+    pub rect_add_task: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]
@@ -503,10 +507,75 @@ pub struct BoardDetailDebug {
     /// The doing station's sessions no longer in a pane (「已断开」), in link order.
     pub gone: Vec<BoardGoneDebug>,
     pub buttons: BoardDetailButtons,
-    /// The 「要做什么 / 定了什么」 text (a click edits it).
+    /// The 「备注（Agent 可见）」 text (a click edits it).
     pub notes_rect: Option<Rect4>,
     /// A live session has not seen the current notes (the board is writable).
     pub notes_pending: bool,
+    /// The done station's recap card; null for every other kind.
+    pub recap: Option<BoardRecapDebug>,
+    /// The title line (`#id 标题`).
+    pub rect_title: Option<Rect4>,
+    /// The 「经过」 section.
+    pub rect_history: Option<Rect4>,
+    /// The notes section's title as drawn (「备注（Agent 可见）」).
+    pub notes_title: String,
+    /// The grey hint drawn in place of empty notes; null when there are notes or they are being edited.
+    pub notes_hint: Option<String>,
+    /// The title text runs over more than one line (it wraps instead of being clipped).
+    pub title_wrapped: bool,
+}
+
+/// Whether text drawn at `font_px` in `rect` takes more than one line: taller than 1.8 × the font size
+/// (one line at any usual line height is below that, two lines above).
+pub fn wraps(rect: Option<Rect4>, font_px: f32) -> bool {
+    rect.is_some_and(|r| r[3] > 1.8 * font_px)
+}
+
+/// Whether the add-task field spans the project's row: same x and width as the project heading (±1).
+pub fn spans_row(field: Option<Rect4>, head: Option<Rect4>) -> bool {
+    matches!((field, head), (Some(f), Some(h)) if (f[0] - h[0]).abs() <= 1.0 && (f[2] - h[2]).abs() <= 1.0)
+}
+
+/// `windows[].board.add_task`: the inline 「＋ 新任务」 field.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardAddTaskDebug {
+    /// The project's directory.
+    pub project: String,
+    /// The text typed so far.
+    pub text: String,
+    pub rect: Option<Rect4>,
+    /// The field spans the project's whole row (same x and width as the project heading, ±1).
+    pub full_row: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRecapDebug {
+    /// Full prompt texts in the station window, oldest first.
+    pub prompts: Vec<String>,
+    /// Changed files (empty while computing).
+    pub files: Vec<BoardRecapFileDebug>,
+    /// 「按整个会话统计」 is shown.
+    pub whole_session: bool,
+    pub computing: bool,
+    pub conclusion: Option<String>,
+    pub commits: usize,
+    pub rect_input: Option<Rect4>,
+    pub rect_output: Option<Rect4>,
+    pub rect_conclusion: Option<Rect4>,
+    /// The conclusion text itself (without the facts under it).
+    pub rect_conclusion_text: Option<Rect4>,
+    /// The conclusion text is drawn on more than one line (a one-line conclusion that is this has wrapped, not been clipped).
+    pub conclusion_wrapped: bool,
+    /// 「全部改动」.
+    pub rect_all: Option<Rect4>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct BoardRecapFileDebug {
+    pub path: String,
+    pub added: u32,
+    pub removed: u32,
+    pub rect: Option<Rect4>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

@@ -3,6 +3,13 @@ use gilvt_board::{CardDetail, CardView, EventView, Kind, LinkView, ProjectRef, S
 use std::path::PathBuf;
 use std::time::Duration;
 
+use crate::board::recap_model::{Facts, Recap, RecapOutput};
+use crate::inspector::artifacts_model::{tests_support, ArtCard, CardRange, FileRow};
+
+fn empty_recap() -> Recap {
+    Recap { prompts: Vec::new(), output: RecapOutput::WholeSession(Vec::new()), conclusion: None, facts: Facts { took: None, sessions: 0, commits: Vec::new(), files: 0 } }
+}
+
 fn sref(id: &str) -> SessionRef {
     SessionRef { agent: "claude".into(), session_id: id.into() }
 }
@@ -45,14 +52,22 @@ fn live_one(r: &SessionRef) -> Option<LiveSession> {
     })
 }
 
-fn no_files(_: &SessionRef) -> Vec<FileDelta> {
+fn no_cards(_: &SessionRef) -> Vec<ArtCard> {
     Vec::new()
+}
+
+fn no_diff(_: &CardRange) -> Option<Result<Vec<gilvt_snapshot::FileChange>, String>> {
+    None
+}
+
+fn b(d: &CardDetail, cards: &dyn Fn(&SessionRef) -> Vec<ArtCard>) -> Detail {
+    build(d, &live_one, cards, &no_diff, &[])
 }
 
 #[test]
 fn doing_lists_live_sessions_and_marks_waiting() {
     let d = detail(Status::Doing, vec![(11, Status::Done), (12, Status::Doing), (13, Status::Todo)], vec![link("s1", "started"), link("s2", "started"), link("s1", "done")]);
-    let out = build(&d, &live_one, &no_files);
+    let out = b(&d, &no_cards);
     assert_eq!(out.title, "写测试");
     assert_eq!(out.position, (2, 3));
     assert_eq!(out.mini_line, vec![Status::Done, Status::Doing, Status::Todo]);
@@ -67,7 +82,7 @@ fn doing_lists_live_sessions_and_marks_waiting() {
 #[test]
 fn left_sessions_show_as_gone() {
     let d = detail(Status::Doing, vec![(12, Status::Doing)], vec![link("s2", "created"), link("s1", "started"), link("old", "started")]);
-    let DetailBody::Doing { live, gone } = build(&d, &live_one, &no_files).body else { panic!() };
+    let DetailBody::Doing { live, gone } = b(&d, &no_cards).body else { panic!() };
     assert_eq!(live.len(), 1, "the session that only created it is not listed");
     assert_eq!(gone, vec![sref("old")]);
 }
@@ -75,32 +90,38 @@ fn left_sessions_show_as_gone() {
 #[test]
 fn todo_reports_previous_open_station() {
     let d = detail(Status::Todo, vec![(10, Status::Done), (11, Status::Doing), (12, Status::Todo)], Vec::new());
-    assert_eq!(build(&d, &live_one, &no_files).body, DetailBody::Todo { prev_open: Some(11), is_next: false });
+    assert_eq!(b(&d, &no_cards).body, DetailBody::Todo { prev_open: Some(11), is_next: false });
 }
 
 #[test]
 fn todo_first_open_is_next() {
     let d = detail(Status::Todo, vec![(10, Status::Done), (11, Status::Dropped), (12, Status::Todo), (13, Status::Todo)], Vec::new());
-    assert_eq!(build(&d, &live_one, &no_files).body, DetailBody::Todo { prev_open: None, is_next: true });
+    assert_eq!(b(&d, &no_cards).body, DetailBody::Todo { prev_open: None, is_next: true });
 }
 
 #[test]
-fn done_shows_conclusion_duration_files() {
+fn done_shows_the_station_recap() {
     let d = detail(Status::Done, vec![(12, Status::Done)], vec![link("s1", "started"), link("s9", "done")]);
-    let files = |r: &SessionRef| match r.session_id.as_str() {
-        "s1" => vec![FileDelta { path: "a.rs".into(), added: 3, removed: 1 }, FileDelta { path: "b.rs".into(), added: 1, removed: 0 }],
-        "s9" => vec![FileDelta { path: "a.rs".into(), added: 2, removed: 2 }],
+    let at = |s: u64| Some(std::time::UNIX_EPOCH + Duration::from_secs(s));
+    let row = |p: &str, a: u32| FileRow { path: p.into(), abs: PathBuf::from("/p").join(p), status: 'M', added: a, removed: 0, binary: false, old_path: None };
+    let cards = |r: &SessionRef| match r.session_id.as_str() {
+        // In the window (160..400): kept. Before it: another station's work.
+        "s1" => vec![
+            ArtCard { started_at: at(50), prompt: "旧的".into(), files: vec![row("old.rs", 9)], ..tests_support::card(1) },
+            ArtCard { started_at: at(200), prompt: "写测试".into(), files: vec![row("a.rs", 3)], ..tests_support::card(2) },
+        ],
         _ => Vec::new(),
     };
-    let out = build(&d, &live_one, &files);
-    assert_eq!(
-        out.body,
-        DetailBody::Done {
-            conclusion: Some("全部通过".into()),
-            took: Some(Duration::from_secs(240)),
-            files: vec![FileDelta { path: "a.rs".into(), added: 5, removed: 3 }, FileDelta { path: "b.rs".into(), added: 1, removed: 0 }],
-        }
-    );
+    let out = build(&d, &live_one, &cards, &no_diff, &["abc1234 test".to_string()]);
+    let DetailBody::Done { recap } = &out.body else { panic!("{:?}", out.body) };
+    assert_eq!(recap.prompts.iter().map(|p| p.text.as_str()).collect::<Vec<_>>(), ["写测试"]);
+    let RecapOutput::Files { files, .. } = &recap.output else { panic!("{:?}", recap.output) };
+    assert_eq!(files.iter().map(|f| f.path.as_str()).collect::<Vec<_>>(), ["a.rs"]);
+    assert_eq!(recap.conclusion.as_deref(), Some("全部通过"));
+    assert_eq!(recap.facts.took, Some(Duration::from_secs(240)));
+    assert_eq!(recap.facts.sessions, 2);
+    assert_eq!(recap.facts.commits, ["abc1234 test"]);
+    assert_eq!(out.notes, "先写失败的测试");
     // 经过: every event, with its session.
     assert_eq!(out.history.len(), 3);
     assert_eq!(out.history[1].session, Some(sref("s1")));
@@ -112,11 +133,11 @@ fn done_shows_conclusion_duration_files() {
 fn start_prompt_text() {
     assert_eq!(
         start_prompt(6, "看板界面", Some((3, "项目看板"))),
-        "继续看板 #6「看板界面」（任务 #3 项目看板）。先运行 `gilvt board show 6` 查看要求，开始时 `gilvt board start 6`，完成后 `gilvt board done 6 --note \"结论\"`。"
+        "继续看板 #6「看板界面」（任务 #3 项目看板）。先运行 `gilvt board show 6` 查看要求，开始时 `gilvt board start 6`，完成后用 `gilvt board done 6 --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     );
     assert_eq!(
         start_prompt(9, "修 bug", None),
-        "继续看板 #9「修 bug」。先运行 `gilvt board show 9` 查看要求，开始时 `gilvt board start 9`，完成后 `gilvt board done 9 --note \"结论\"`。"
+        "继续看板 #9「修 bug」。先运行 `gilvt board show 9` 查看要求，开始时 `gilvt board start 9`，完成后用 `gilvt board done 9 --note -` 从标准输入写结论，分四段：做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题。"
     );
 }
 
@@ -179,7 +200,7 @@ fn notes_pending_truth_table() {
         assert_eq!(notes_pending(&body, true), pending, "{flags:?} waiting={waiting:?}");
         assert_eq!(tell_agent(&body, true), place, "{flags:?} waiting={waiting:?}");
     }
-    for body in [DetailBody::Todo { prev_open: None, is_next: true }, DetailBody::Dropped, DetailBody::Done { conclusion: None, took: None, files: Vec::new() }] {
+    for body in [DetailBody::Todo { prev_open: None, is_next: true }, DetailBody::Dropped, DetailBody::Done { recap: empty_recap() }] {
         assert!(!notes_pending(&body, true), "no live sessions outside doing");
     }
 }

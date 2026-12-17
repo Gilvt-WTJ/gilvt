@@ -8,6 +8,9 @@ pub mod pending;
 #[cfg(test)]
 mod pending_tests;
 pub mod progress;
+pub mod recap_model;
+#[cfg(test)]
+mod recap_model_tests;
 pub mod requests;
 pub mod v2_model;
 #[cfg(test)]
@@ -196,6 +199,15 @@ pub fn mark_notes_seen(id: CardId, s: &SessionRef, cx: &mut App) -> Result<(), B
 /// The 「◈ 看板」 tab's pane: keyboard focus, view state and the scroll positions of its lines. Drawn by the
 /// `Workspace` (`view::render`).
 /// A station detail read from the database: card id, the board `version` it was read at, the detail.
+/// A done station's window (unix seconds from, to) and the commits `git log` found in it.
+pub type RecapCommits = ((u64, u64), Vec<String>);
+
+/// The cached commits for `window`, or None when they must be (re)fetched: none yet, or the station was reopened
+/// and done again since (another window).
+pub fn cached_commits(cached: Option<&RecapCommits>, window: (u64, u64)) -> Option<&[String]> {
+    cached.filter(|c| c.0 == window).map(|c| &c.1[..])
+}
+
 pub type CachedDetail = (CardId, u64, Rc<gilvt_board::CardDetail>);
 
 #[derive(Clone)]
@@ -216,6 +228,9 @@ pub struct BoardPane {
     pub detail_scroll: ScrollHandle,
     /// The two inputs of the 「＋ 添加项目」 form while it is open (`ui.add_project`).
     pub add_fields: Option<AddProjectFields>,
+    /// The project's commits in a done station's window (`git log`, run in the background once per station and
+    /// window, unix seconds; empty while it runs, and for a project that is not a git repository).
+    pub recap_commits: Rc<RefCell<std::collections::HashMap<CardId, RecapCommits>>>,
 }
 
 /// The inputs of the 「＋ 添加项目」 form, with their event subscriptions.
@@ -239,6 +254,7 @@ impl BoardPane {
             detail: Rc::default(),
             detail_scroll: ScrollHandle::new(),
             add_fields: None,
+            recap_commits: Rc::default(),
         }
     }
 
@@ -272,7 +288,10 @@ impl BoardPane {
 pub struct BoardUi {
     /// The chip that is on: 全部, a project, or 新完成（未读）.
     pub filter: v2_model::Filter,
+    /// Set through [`BoardUi::select`] (it resets `recap_open`).
     pub selected: Option<CardId>,
+    /// The selected station's recap prompts shown in full (the rest are clamped to two lines).
+    pub recap_open: std::collections::HashSet<usize>,
     pub show_dropped: bool,
     /// The station being dragged over the map.
     pub drag: Option<DragState>,
@@ -293,6 +312,16 @@ pub struct BoardUi {
     pub expanded_done: HashSet<CardId>,
     /// Projects whose 「已完成的任务」 list is open.
     pub done_tasks_open: HashSet<ProjectId>,
+}
+
+impl BoardUi {
+    /// Selects `id` (None: nothing); another station's recap starts with every prompt collapsed.
+    pub fn select(&mut self, id: Option<CardId>) {
+        if self.selected != id {
+            self.recap_open.clear();
+        }
+        self.selected = id;
+    }
 }
 
 impl BoardUi {
@@ -416,7 +445,7 @@ pub enum Editing {
     AddTask { project: ProjectId },
     RenameCard(CardId),
     RenameProject(ProjectId),
-    /// The detail panel's 「要做什么 / 定了什么」 (saved on ⏎ and on blur; may be emptied).
+    /// The detail panel's 「备注（Agent 可见）」 (saved on ⏎ and on blur; may be emptied).
     Notes(CardId),
 }
 

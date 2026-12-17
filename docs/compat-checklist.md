@@ -733,6 +733,11 @@ Claude Code 的 `Agent` / `Task` 调用和 Codex 的 `spawn_agent` 派出的 sub
 | AK38 | 进行中的站写了备注；把 compact 的 SessionStart 载荷交给 `gilvt hook claude SessionStart`（fake agent 不会 compact） | 输出的看板摘要（`additionalContext`）里有这条备注 | [AK38](../tests/gui/cases/AK/AK38.md) |
 | AK39 | fake agent 开始一站后 `/exit` 并关掉它的标签；看板选中这一站，在「已断开」的会话卡片上点「恢复会话」 | 详情 `gone` 一条且有 `rect_resume`、`live` 为空；点击后新标签输入 `claude --resume <id>` 并运行 fake agent，会话重新报到后 `live` 一条、`gone` 为空（只读看板不显示按钮，由单元测试覆盖） | [AK39](../tests/gui/cases/AK/AK39.md) |
 | AK40 | 同 AK39 断开后，在「正在进行」卡片上点「恢复会话」 | 卡片 `rect_jump` 为 `null`、`rect_resume` 出现；点击恢复最近关联的那个会话，之后 `rect_jump` 出现、`rect_resume` 为 `null` | [AK40](../tests/gui/cases/AK/AK40.md) |
+| AK41 | 一站有很长的标题、没有空格的长结论（`--note`）和长备注；选中它 | 详情面板宽度仍是 340（`detail.rect[2] == 339`：记录的是 1px 左边框以内的宽度），长标题和单行长结论都换成多行（`detail.title_wrapped == true`、`detail.recap.conclusion_wrapped == true`）；「经过」和备注的换行由截图判断 | [AK41](../tests/gui/cases/AK/AK41.md) |
+| AK42 | 点项目段头的「＋ 新任务」，输入一段长文字，⏎ | 输入框是段头下面的一整行（`add_task.full_row`），长文字换行可见、`add_task.text` 为全文；⏎ 后出现同名任务、输入框关闭 | [AK42](../tests/gui/cases/AK/AK42.md) |
+| AK43 | 一个会话连做两站（`board-two-stations`：每站写一个文件，用 `--note -` 交四段结论）；分别选中两站 | 第二站回顾只有第二轮的提示词与 `b.txt`，第一站只有第一轮与 `a.txt`；结论四段（做了什么 / 关键决定（及原因） / 怎么验证的 / 遗留问题）都在，`recap.commits` 字段存在 | [AK43](../tests/gui/cases/AK/AK43.md) |
+| AK44 | 同 AK43；点第一站回顾里的文件，Esc 后点「全部改动」 | 两次都打开 Quick Look（`overlay.kind == "quicklook"`），路径是 `a.txt`（「全部改动」从第一份开始） | [AK44](../tests/gui/cases/AK/AK44.md) |
+| AK45 | 选中一个没有备注的站，点备注进入编辑，再 Esc | 标题 `notes_title` 为「备注（Agent 可见）」，`notes_hint` 为「写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到」；编辑时 `notes_hint` 为 `null`，Esc 后恢复 | [AK45](../tests/gui/cases/AK/AK45.md) |
 
 ## 已知限制（M1）
 
