@@ -498,7 +498,11 @@ fn delete_button(id: SharedString, rect: RectId, glyph: &'static str, k: &Colors
 fn field_for(b: &BoardPane, what: &Editing) -> Option<AnyElement> {
     // Renames sit inside a flex-row head (bounded); the add fields and notes take their own full-width row.
     let full = matches!(what, Editing::AddTask { .. } | Editing::AddStation { .. } | Editing::Notes(_));
-    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().when(full, |d| d.w_full()).when(!full, |d| d.w(px(180.))).child(f.1.clone()).into_any_element())
+    let rec = match what {
+        Editing::AddTask { project } => rects::recorder(RectId::BoardAddTaskField(*project)),
+        _ => None,
+    };
+    b.field.as_ref().filter(|f| &f.0 == what).map(|f| div().relative().children(rec).when(full, |d| d.w_full()).when(!full, |d| d.w(px(180.))).child(f.1.clone()).into_any_element())
 }
 
 fn project_color(p: &gilvt_board::ProjectView, ui: &gilvt_theme::UiColors) -> Hsla {
@@ -696,7 +700,7 @@ fn project_block(pane: PaneId, b: &BoardPane, p: &ProjectBlock, cols: usize, k: 
     let mut sec = div().flex().flex_col().gap(px(10.)).when(p.missing, |d| d.opacity(0.6)).child(head);
     // The inline field is a full-width row under the head, not squeezed into it.
     if let Some(f) = add_task_field {
-        sec = sec.child(div().relative().children(rects::recorder(RectId::BoardAddTaskField(id))).child(f));
+        sec = sec.child(f);
     }
     if !p.tasks.is_empty() {
         let cards = p.tasks.iter().map(|t| task_card(pane, b, p, t, k, cx)).collect();

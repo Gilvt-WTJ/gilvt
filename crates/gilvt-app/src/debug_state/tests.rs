@@ -1062,13 +1062,15 @@ fn board_debug() -> BoardDebug {
                 rect_input: r(27.0),
                 rect_output: r(28.0),
                 rect_conclusion: None,
+                rect_conclusion_text: None,
+                conclusion_wrapped: false,
                 rect_all: r(29.0),
             }),
             rect_title: r(31.0),
             rect_history: None,
             notes_title: "备注（Agent 可见）".into(),
             notes_hint: Some("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到".into()),
-            contained: true,
+            title_wrapped: true,
         }),
         add_station_rects: vec![BoardAddStationDebug { task: Some(3), project: "/p/gilvt".into(), rect: r(7.0) }],
         chips: vec![BoardChipDebug { kind: "dropped", project: None, active: true, rect: r(8.0) }, BoardChipDebug { kind: "add_project", project: None, active: false, rect: r(9.0) }],
@@ -1085,20 +1087,22 @@ fn board_debug() -> BoardDebug {
 }
 
 #[test]
-fn detail_contained_checks_every_rect_against_the_panel_x_range() {
-    let mut d = board_debug().detail.unwrap();
-    d.rect = Some([100.0, 0.0, 340.0, 700.0]);
-    d.rect_title = Some([112.0, 10.0, 316.0, 20.0]);
-    d.rect_history = None;
-    d.notes_rect = Some([112.0, 40.0, 316.0, 20.0]);
-    let recap = d.recap.as_mut().unwrap();
-    (recap.rect_input, recap.rect_output, recap.rect_conclusion, recap.rect_all) = (None, None, None, None);
-    recap.files[0].rect = Some([112.0, 80.0, 316.0, 20.0]);
-    assert!(detail_contained(&d));
-    d.recap.as_mut().unwrap().rect_conclusion = Some([112.0, 100.0, 600.0, 20.0]);
-    assert!(!detail_contained(&d), "a conclusion wider than the panel overflows");
-    d.rect = None;
-    assert!(!detail_contained(&d), "no panel drawn");
+fn wraps_compares_height_with_one_line() {
+    assert!(!wraps(None, 15.0));
+    assert!(!wraps(Some([0.0, 0.0, 316.0, 20.0]), 15.0), "one 15-pt line");
+    assert!(wraps(Some([0.0, 0.0, 316.0, 40.0]), 15.0), "two 15-pt lines");
+    assert!(!wraps(Some([0.0, 0.0, 316.0, 16.0]), 12.0));
+    assert!(wraps(Some([0.0, 0.0, 316.0, 32.0]), 12.0));
+}
+
+#[test]
+fn spans_row_needs_the_heading_x_and_width() {
+    let head = Some([24.0, 100.0, 800.0, 20.0]);
+    assert!(spans_row(Some([24.0, 130.0, 800.5, 24.0]), head));
+    assert!(!spans_row(Some([24.0, 130.0, 180.0, 24.0]), head), "a 180-pt field squeezed into the head");
+    assert!(!spans_row(Some([300.0, 130.0, 524.0, 24.0]), head));
+    assert!(!spans_row(None, head));
+    assert!(!spans_row(Some([24.0, 130.0, 800.0, 24.0]), None));
 }
 
 #[test]
@@ -1123,7 +1127,7 @@ fn board_fields_serialize_with_rects() {
         "prompts": ["先做 A", "再做 B"],
         "files": [{"path": "src/a.rs", "added": 3, "removed": 1, "rect": [26.0, 10.0, 20.0, 10.0]}],
         "whole_session": false, "computing": false, "conclusion": "完成", "commits": 2,
-        "rect_input": [27.0, 10.0, 20.0, 10.0], "rect_output": [28.0, 10.0, 20.0, 10.0], "rect_conclusion": null, "rect_all": [29.0, 10.0, 20.0, 10.0]
+        "rect_input": [27.0, 10.0, 20.0, 10.0], "rect_output": [28.0, 10.0, 20.0, 10.0], "rect_conclusion": null, "rect_conclusion_text": null, "conclusion_wrapped": false, "rect_all": [29.0, 10.0, 20.0, 10.0]
     }));
     assert_eq!(b["detail"]["gone"], json!([{"agent": "codex", "session_id": "s0", "rect_resume": [24.0, 10.0, 20.0, 10.0]}]));
     assert_eq!(b["projects"][0]["lines"][0]["rect_delete"], json!(null));
@@ -1143,7 +1147,7 @@ fn board_fields_serialize_with_rects() {
     assert_eq!(b["detail"]["rect_history"], json!(null));
     assert_eq!(b["detail"]["notes_title"], "备注（Agent 可见）");
     assert_eq!(b["detail"]["notes_hint"], "写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到");
-    assert_eq!(b["detail"]["contained"], true);
+    assert_eq!(b["detail"]["title_wrapped"], true);
     assert_eq!(b["projects"][0]["rect_add_task"], json!([30.0, 10.0, 20.0, 10.0]));
     assert_eq!(b["add_task"], json!({"project": "/p/gilvt", "text": "一个很长的任务名", "rect": [32.0, 10.0, 20.0, 10.0], "full_row": true}));
     assert_eq!(b["add_station_rects"][0]["rect"], json!([7.0, 10.0, 20.0, 10.0]));

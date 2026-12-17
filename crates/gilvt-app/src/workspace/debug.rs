@@ -344,6 +344,8 @@ impl Workspace {
                             rect_input: rect(RectId::BoardRecapInput),
                             rect_output: rect(RectId::BoardRecapOutput),
                             rect_conclusion: rect(RectId::BoardRecapConclusion),
+                            rect_conclusion_text: rect(RectId::BoardRecapConclusionText),
+                            conclusion_wrapped: ds::wraps(rect(RectId::BoardRecapConclusionText), 12.),
                             rect_all: rect(RectId::BoardRecapAll),
                         })
                     }
@@ -354,16 +356,15 @@ impl Workspace {
                 notes_title: crate::i18n::text("备注（Agent 可见）", "Notes (visible to agents)").to_string(),
                 notes_hint: (d.notes.trim().is_empty() && !editing_notes)
                     .then(|| crate::i18n::text("写给 Agent 的要求或已定的决定，Agent 用 gilvt board 能读到", "Requirements or decisions for the agent; agents read them with gilvt board").to_string()),
-                contained: false,
+                title_wrapped: ds::wraps(rect(RectId::BoardDetailTitle), 15.),
             };
-            out.contained = ds::detail_contained(&out);
             out
         });
         let add_task = b.field.as_ref().and_then(|f| match &f.0 {
             crate::board::Editing::AddTask { project } => {
                 let field = rect(RectId::BoardAddTaskField(*project));
                 let head = rect(RectId::BoardProject(*project));
-                let full_row = matches!((field, head), (Some(f), Some(h)) if (f[0] - h[0]).abs() <= 1.0 && (f[2] - h[2]).abs() <= 1.0);
+                let full_row = ds::spans_row(field, head);
                 Some(ds::BoardAddTaskDebug { project: path_of(*project), text: f.1.read(cx).text().to_string(), rect: field, full_row })
             }
             _ => None,

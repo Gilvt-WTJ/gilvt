@@ -521,20 +521,19 @@ pub struct BoardDetailDebug {
     pub notes_title: String,
     /// The grey hint drawn in place of empty notes; null when there are notes or they are being edited.
     pub notes_hint: Option<String>,
-    /// Every drawn rect of the panel's content lies within the panel's x-range (nothing overflows sideways).
-    pub contained: bool,
+    /// The title text runs over more than one line (it wraps instead of being clipped).
+    pub title_wrapped: bool,
 }
 
-/// Whether every drawn rect inside the detail panel lies within its x-range (0.5 pt slack).
-pub fn detail_contained(d: &BoardDetailDebug) -> bool {
-    let Some(panel) = d.rect else { return false };
-    let (lo, hi) = (panel[0] - 0.5, panel[0] + panel[2] + 0.5);
-    let mut inner: Vec<Rect4> = [d.rect_title, d.rect_history, d.notes_rect].into_iter().flatten().collect();
-    if let Some(r) = &d.recap {
-        inner.extend([r.rect_input, r.rect_output, r.rect_conclusion, r.rect_all].into_iter().flatten());
-        inner.extend(r.files.iter().filter_map(|f| f.rect));
-    }
-    inner.iter().all(|r| r[0] >= lo && r[0] + r[2] <= hi)
+/// Whether text drawn at `font_px` in `rect` takes more than one line: taller than 1.8 × the font size
+/// (one line at any usual line height is below that, two lines above).
+pub fn wraps(rect: Option<Rect4>, font_px: f32) -> bool {
+    rect.is_some_and(|r| r[3] > 1.8 * font_px)
+}
+
+/// Whether the add-task field spans the project's row: same x and width as the project heading (±1).
+pub fn spans_row(field: Option<Rect4>, head: Option<Rect4>) -> bool {
+    matches!((field, head), (Some(f), Some(h)) if (f[0] - h[0]).abs() <= 1.0 && (f[2] - h[2]).abs() <= 1.0)
 }
 
 /// `windows[].board.add_task`: the inline 「＋ 新任务」 field.
@@ -563,6 +562,10 @@ pub struct BoardRecapDebug {
     pub rect_input: Option<Rect4>,
     pub rect_output: Option<Rect4>,
     pub rect_conclusion: Option<Rect4>,
+    /// The conclusion text itself (without the facts under it).
+    pub rect_conclusion_text: Option<Rect4>,
+    /// The conclusion text is drawn on more than one line (a one-line conclusion that is this has wrapped, not been clipped).
+    pub conclusion_wrapped: bool,
     /// 「全部改动」.
     pub rect_all: Option<Rect4>,
 }

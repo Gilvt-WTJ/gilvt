@@ -1,4 +1,4 @@
-description = "Project board: one session does two stations in a row (AK42). Turn 1 is `@scenario:board-two-stations 继续看板 #<id>` ({card} is that id); turn 2 follows on its own and takes the station id from the file `next-station` in the cwd. Each turn starts its station, writes one file (a.txt / b.txt) and finishes it with a four-part conclusion on stdin (`--note -`). The Bash steps really run (exec)."
+description = "Project board: one session does two stations in a row (AK43, AK44). Turn 1 is `@scenario:board-two-stations 继续看板 #<id>` ({card} is that id); turn 2 follows on its own and takes the station id from the file `next-station` in the cwd. Each turn starts its station, writes one file (a.txt / b.txt) and finishes it with a four-part conclusion on stdin (`--note -`). The Bash steps really run (exec)."
 
 [[step]]
 prompt = "继续看板 #{card}"

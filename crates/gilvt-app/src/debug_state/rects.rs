@@ -235,6 +235,7 @@ pub enum RectId {
     BoardRecapOutput,
     /// Its 「结论」 section.
     BoardRecapConclusion,
+    BoardRecapConclusionText,
     /// Its n-th changed file row.
     BoardRecapFile(usize),
     /// Its 「全部改动」.

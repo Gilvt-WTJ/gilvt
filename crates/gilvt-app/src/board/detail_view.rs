@@ -211,7 +211,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
                 .flex()
                 .items_center()
                 .gap_2()
-                .child(div().relative().children(rects::recorder(RectId::BoardDetailTitle)).flex_1().min_w_0().overflow_hidden().text_size(px(15.)).font_weight(FontWeight::BOLD).child(format!("#{id} {}", d.title)))
+                .child(div().flex_1().min_w_0().overflow_hidden().text_size(px(15.)).font_weight(FontWeight::BOLD).child(div().relative().children(rects::recorder(RectId::BoardDetailTitle)).child(format!("#{id} {}", d.title))))
                 .child(
                     div()
                         .flex_none()
@@ -417,7 +417,7 @@ pub fn render(pane: PaneId, b: &BoardPane, d: &Detail, missing: bool, project_do
             // 结论: the agent's own words (line breaks kept), then the facts gilvt adds.
             let mut conclusion = section(t("结论", "Conclusion"), &k).id("board-recap-conclusion").relative().children(rects::recorder(RectId::BoardRecapConclusion));
             conclusion = match recap.conclusion.as_deref().filter(|c| !c.trim().is_empty()) {
-                Some(c) => conclusion.child(conclusion_text(c, &k)),
+                Some(c) => conclusion.child(conclusion_text(c, &k).relative().children(rects::recorder(RectId::BoardRecapConclusionText))),
                 None => conclusion.child(div().min_w_0().text_color(k.faint).child(t("未记录结论", "No conclusion recorded"))),
             };
             conclusion = conclusion.child(div().min_w_0().pt_1().text_size(px(11.)).text_color(k.dim).child(facts_line(&recap.facts)));
